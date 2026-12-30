@@ -1,0 +1,36 @@
+---
+name: Release Please
+
+# Every run reconciles from the state of main and the release PR's labels, so
+# a missed run is picked up by the next merge. Run it by hand
+# (workflow_dispatch) to reconcile without waiting for a merge.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Merges in quick succession queue instead of running release-please twice at
+# once. Never cancel a running run: it may be creating a release.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Release Please
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      # RELEASE_PLEASE_TOKEN is a personal access token: a PR opened with the
+      # workflow's own token starts no workflows, so the release PR would
+      # never get its required checks.
+      - name: Run release-please
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          config-file: .github/release-please-config.json
+          manifest-file: .github/.release-please-manifest.json
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN }}

@@ -1,0 +1,23 @@
+version: "2"
+
+linters:
+  enable:
+    - gosec
+  settings:
+    errcheck:
+      # A `_ =` discard of an error is a finding, not a way to silence one.
+      check-blank: true
+  exclusions:
+    presets:
+      # The conventional no-recovery stdlib cases: (*T).Close, fmt.Fprint, …
+      - std-error-handling
+    rules:
+      # Tests discard errors and hold fake tokens on purpose.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec
+
+formatters:
+  enable:
+    - gofmt

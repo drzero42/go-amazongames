@@ -1,0 +1,32 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    "customManagers:githubActionsVersions"
+  ],
+  "labels": [
+    "dependencies"
+  ],
+  "timezone": "Europe/Copenhagen",
+  "osvVulnerabilityAlerts": true,
+  "packageRules": [
+    {
+      "description": "Wait before taking a new release, so a bad one is pulled or fixed first.",
+      "matchDatasources": ["go", "github-tags", "github-releases"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Group all non-major Go module updates into a single PR: they share go.sum, so separate PRs conflict.",
+      "matchManagers": ["gomod"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "go non-major"
+    },
+    {
+      "description": "go.mod names the oldest supported Go release on purpose (AGENTS.md). Raising it is a decision, not a dependency update.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "enabled": false
+    }
+  ]
+}

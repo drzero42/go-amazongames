@@ -1,0 +1,21 @@
+# Sign-ins and anything else the prototype reads or writes
+/.local/
+
+# Editor and OS files
+.idea/
+.vscode/
+.DS_Store
+
+# Go
+*.test
+*.out
+
+# devenv
+.devenv/
+.devenv.flake.nix
+.direnv/
+# Generated from devenv.nix git-hooks on shell entry; do not commit.
+.pre-commit-config.yaml
+
+# Git worktrees
+/.worktrees/
