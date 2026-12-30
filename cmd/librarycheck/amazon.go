@@ -37,13 +37,19 @@ type answer struct {
 	// errorType is the answer's __type, which is how the library service
 	// names a refusal.
 	errorType string
+	// headers are the names of the answer's HTTP headers, without their
+	// values: a limit on how fast Amazon may be asked would show there.
+	headers []string
 }
 
 // describe reads one answer of the library service. It returns the token of
 // the further page apart from the answer, for the caller to ask with or to
 // drop.
-func describe(status int, contentType string, body []byte) (answer, *string) {
-	a := answer{status: status, contentType: contentType}
+func describe(status int, header http.Header, body []byte) (answer, *string) {
+	a := answer{status: status, contentType: header.Get("Content-Type")}
+	for name := range header {
+		a.headers = append(a.headers, safeKey(name))
+	}
 	var doc map[string]json.RawMessage
 	if err := json.Unmarshal(body, &doc); err != nil || doc == nil {
 		return a, nil
@@ -112,7 +118,7 @@ func (r *recorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 
-	a, token := describe(resp.StatusCode, resp.Header.Get("Content-Type"), body)
+	a, token := describe(resp.StatusCode, resp.Header, body)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if token != nil && *token != "" {
@@ -237,6 +243,6 @@ func (p *probe) ask(ctx context.Context, signIn amazongames.SignIn, since int64,
 	if err != nil {
 		return answer{}, nil, err
 	}
-	a, token := describe(resp.StatusCode, resp.Header.Get("Content-Type"), got)
+	a, token := describe(resp.StatusCode, resp.Header, got)
 	return a, token, nil
 }

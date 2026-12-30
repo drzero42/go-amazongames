@@ -42,6 +42,13 @@ import (
 // player's Amazon account.
 const deviceName = "go-amazongames probe"
 
+// The report is printed between these two lines, so that the player can
+// post it without what was typed and pasted above it.
+const (
+	reportStarts = "----- the report starts below this line: post only what is between the two lines -----"
+	reportEnds   = "----- the report ends above this line -----"
+)
+
 // settings are what a run is made with. main gives it Amazon and the
 // terminal; the tests give it a fake Amazon.
 type settings struct {
@@ -142,9 +149,9 @@ func run(ctx context.Context, cfg settings) bool {
 	signedOut := signOut(client, signIn, out)
 
 	fmt.Fprintln(out)
-	fmt.Fprintln(out, "----- the report starts here -----")
+	fmt.Fprintln(out, reportStarts)
 	rep.print(out)
-	fmt.Fprintln(out, "----- the report ends here -----")
+	fmt.Fprintln(out, reportEnds)
 	return libraryErr == nil && signedOut
 }
 
@@ -159,12 +166,15 @@ func askSince(ctx context.Context, cfg settings, client *amazongames.Client, p *
 	for _, e := range library {
 		owned[e.Product.ID] = true
 	}
-	monthAgo := started.AddDate(0, 0, -30)
+	monthAgo, yearAgo := started.AddDate(0, 0, -30), started.AddDate(-1, 0, 0)
 	// The unit of a syncPoint is not known. A date sent in the wrong unit is
 	// either in 1970 or tens of thousands of years ahead, so the two answers
-	// to one date tell the unit.
+	// to one date tell the unit. A year ago is asked for as well, since a
+	// library gathered over years has something on either side of it.
 	questions := []question{
 		{"0", 0},
+		{"a year before the run, as seconds", yearAgo.Unix()},
+		{"a year before the run, as milliseconds", yearAgo.UnixMilli()},
 		{"30 days before the run, as seconds", monthAgo.Unix()},
 		{"30 days before the run, as milliseconds", monthAgo.UnixMilli()},
 		{"the start of the run, as seconds", started.Unix()},
@@ -195,7 +205,7 @@ func askSince(ctx context.Context, cfg settings, client *amazongames.Client, p *
 	if fresh, _, err := client.Fresh(ctx, signIn); err == nil {
 		signIn = fresh
 	}
-	for _, q := range questions[3:] {
+	for _, q := range questions[len(questions)-2:] {
 		q.label += ", asked after the claim"
 		rep.since(p.since(ctx, signIn, q), owned)
 	}

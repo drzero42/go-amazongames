@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -23,8 +24,8 @@ import (
 //   - A value is printed only for a field with few different values that many
 //     entitlements carry (showsValues), and only when it is a short word,
 //     true, false, null or a small number that names nothing of the account
-//     (report.safeValue). Anything else is printed as its shape, such as
-//     "text of 36 characters".
+//     (report.printable). Anything else is printed as what it looks like,
+//     such as "a date and time" or "text of 4 to 57 characters" (looksLike).
 //   - A token of a further page is never kept, and no error text of Amazon's
 //     is printed, only its kind, status and code (errorKind).
 
@@ -212,25 +213,77 @@ func secretsOf(s amazongames.SignIn) []string {
 	return secrets
 }
 
-// safeValue returns a value as the report may print it: itself when it is
-// harmless, its shape otherwise.
-func (r *report) safeValue(v value) string {
+// printable returns a value as it is when it is harmless to print.
+func (r *report) printable(v value) (string, bool) {
 	switch v.kind {
 	case "null", "true or false":
-		return v.text
+		return v.text, true
 	case "number":
-		if len(strings.TrimPrefix(v.text, "-")) <= 3 && !strings.ContainsAny(v.text, ".eE") {
-			return v.text
-		}
-		return numberShape(v.text)
+		small := len(strings.TrimPrefix(v.text, "-")) <= 3 && !strings.ContainsAny(v.text, ".eE")
+		return v.text, small
 	}
 	if v.text == "" {
-		return `""`
+		return `""`, true
 	}
-	if r.plainWord(v.text) {
-		return v.text
+	return v.text, r.plainWord(v.text)
+}
+
+// The shapes of text that looksLike knows.
+var (
+	dateTime = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}`)
+	date     = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+	uuid     = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+	digits   = regexp.MustCompile(`^[0-9]+$`)
+	// amazonID matches the start of one of Amazon's ids, which says what the
+	// id is of: amzn1.adg.product. for a product.
+	amazonID = regexp.MustCompile(`^amzn1(\.[a-z]{1,12}){1,4}\.`)
+	hostName = regexp.MustCompile(`^[a-z0-9.-]{1,60}$`)
+)
+
+// looksLike says what kind of thing a value is, without the value. For text
+// of no kind it knows it returns no kind and the text's length.
+func looksLike(v value) (kind string, length int) {
+	switch v.kind {
+	case "null", "true or false":
+		return v.text, 0
+	case "number":
+		return numberShape(v.text), 0
 	}
-	return fmt.Sprintf("text of %d characters", len([]rune(v.text)))
+	text := v.text
+	switch {
+	case text == "":
+		return `""`, 0
+	case dateTime.MatchString(text):
+		return "a date and time", 0
+	case date.MatchString(text):
+		return "a date", 0
+	case uuid.MatchString(text):
+		return "a uuid", 0
+	case digits.MatchString(text):
+		return fmt.Sprintf("text of %d digits", len(text)), 0
+	case amazonID.MatchString(text):
+		return "an id that starts " + amazonID.FindString(text), 0
+	}
+	if address, err := url.Parse(text); err == nil && (address.Scheme == "http" || address.Scheme == "https") {
+		if host := strings.ToLower(address.Hostname()); hostName.MatchString(host) {
+			return "an address at " + host, 0
+		}
+		return "an address", 0
+	}
+	return "", len([]rune(text))
+}
+
+// safeValue returns a value as the report may print it: itself when it is
+// harmless, what it looks like otherwise.
+func (r *report) safeValue(v value) string {
+	if text, ok := r.printable(v); ok {
+		return text
+	}
+	kind, length := looksLike(v)
+	if kind == "" {
+		return fmt.Sprintf("text of %d characters", length)
+	}
+	return kind
 }
 
 // plainWord says whether a text is a short word or two, such as a type or a
@@ -299,10 +352,25 @@ func (r *report) library(library []amazongames.Entitlement, err error, pages []a
 		}
 		total += len(a.entitlements)
 	}
+	r.line("The names of the HTTP headers of those answers: %s", headerNames(pages))
 	r.line("")
 	r.line("WHAT AN ENTITLEMENT HOLDS (from the %d entitlements in those answers)", total)
 	r.fieldLines(r.libraryFields, nil, total)
 	r.line("")
+}
+
+// headerNames lists the names of the headers a number of answers had.
+func headerNames(pages []answer) string {
+	var names []string
+	for _, a := range pages {
+		for _, name := range a.headers {
+			if !slices.Contains(names, name) {
+				names = append(names, name)
+			}
+		}
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }
 
 // describeAnswer says what one answer was, without its content.
@@ -361,14 +429,34 @@ func (r *report) fieldLines(f, known fields, total int) {
 }
 
 // values describes the values of a field: each of them when the field may
-// show its values, and how many there are otherwise.
+// show its values and the value is harmless, and what they look like
+// otherwise.
 func (r *report) values(st *fieldStats) string {
-	if !st.showsValues() {
-		return fmt.Sprintf("%d different values", len(st.values))
-	}
+	shows := st.showsValues()
 	counts := map[string]int{}
+	shortest, longest, plain := 0, 0, 0
 	for v, n := range st.values {
-		counts[r.safeValue(v)] += n
+		if text, ok := r.printable(v); ok && shows {
+			counts[text] += n
+			continue
+		}
+		kind, length := looksLike(v)
+		if kind != "" {
+			counts[kind] += n
+			continue
+		}
+		if plain == 0 || length < shortest {
+			shortest = length
+		}
+		longest = max(longest, length)
+		plain += n
+	}
+	if plain > 0 {
+		lengths := fmt.Sprintf("text of %d to %d characters", shortest, longest)
+		if shortest == longest {
+			lengths = fmt.Sprintf("text of %d characters", shortest)
+		}
+		counts[lengths] = plain
 	}
 	shown := make([]string, 0, len(counts))
 	for text := range counts {
@@ -383,7 +471,10 @@ func (r *report) values(st *fieldStats) string {
 	for i, text := range shown {
 		shown[i] = fmt.Sprintf("%s x%d", text, counts[text])
 	}
-	return strings.Join(shown, ", ")
+	if shows {
+		return strings.Join(shown, ", ")
+	}
+	return fmt.Sprintf("%d different values, which look like: %s", len(st.values), strings.Join(shown, ", "))
 }
 
 // since reports on one "what changed since" question. owned are the

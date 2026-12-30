@@ -21,7 +21,7 @@ const pasted = "https://www.amazon.com/?openid.oa2.authorization_code=CODE-1&ope
 
 // private is what the fake Amazon sends that a report must never hold.
 var private = []string{
-	"Hidden Title", "Rare Bundle", "amzn1.", "ent-", "Atna|", "Atnr|", "Player", "token-page",
+	"Hidden Title", "Rare Bundle", "amzn1.account", "product.0", "entid-", "2024-01", "Atna|", "Atnr|", "Player", "token-page",
 	"0123456789abcdef", "CODE-1",
 }
 
@@ -53,7 +53,8 @@ func entitlement(i int) map[string]any {
 		line = "DLC"
 	}
 	e := map[string]any{
-		"id":        fmt.Sprintf("ent-%d", i),
+		"id":        fmt.Sprintf("entid-%d", i),
+		"acquired":  fmt.Sprintf("2024-01-%02dT10:00:%02dZ", 1+i%28, i%60),
 		"ownerName": "Player One",
 		"product": map[string]any{
 			"id":          fmt.Sprintf("amzn1.adg.product.%08d-aaaa", i),
@@ -164,7 +165,7 @@ func wants(t *testing.T, out string, all ...string) {
 // reportOf returns the report out of everything the program printed.
 func reportOf(t *testing.T, out string) string {
 	t.Helper()
-	_, rest, found := strings.Cut(out, "----- the report starts here -----")
+	_, rest, found := strings.Cut(out, reportStarts)
 	if !found {
 		t.Fatalf("there is no report:\n%s", out)
 	}
@@ -184,9 +185,12 @@ func TestReportDescribesTheLibraryWithoutWhatItHolds(t *testing.T) {
 		"2: status 200; application/json; 5 entitlements; names no further page",
 		"nextToken (text of 12 characters)",
 		"product.productLine: in 55 of 55; text; Game x52, DLC x3",
-		"product.title: in 55 of 55; text; 55 different values",
+		"product.title: in 55 of 55; text; 55 different values, which look like: text of 14 to 15 characters x55",
+		"product.id: in 55 of 55; text; 55 different values, which look like: an id that starts amzn1.adg.product. x55",
+		"acquired: in 55 of 55; text; 55 different values, which look like: a date and time x55",
+		"The names of the HTTP headers of those answers: Content-Length, Content-Type, Date",
 		// Too few entitlements carry it for its values to be shown.
-		"bundle: in 2 of 55; text; 2 different values",
+		"bundle: in 2 of 55; text; 2 different values, which look like: text of 13 characters x2",
 		// It names the account, so it is shown as its shape.
 		"ownerName: in 55 of 55; text; text of 10 characters x55",
 		// Seconds are long ago to the fake, so everything changed since.
@@ -194,7 +198,7 @@ func TestReportDescribesTheLibraryWithoutWhatItHolds(t *testing.T) {
 		"Entitlements: 55. In the library read at the start: 55. Not in it: 0.",
 		// Milliseconds are understood, and one thing was gained since.
 		"Entitlements: 1. In the library read at the start: 0. Not in it: 1.",
-		"state: in 1 of 1; text; 1 different values",
+		"state: in 1 of 1; text; 1 different values, which look like: text of 4 characters x1",
 		"THE CLAIM: skipped",
 	)
 	for _, secret := range private {
@@ -240,10 +244,10 @@ func TestAClaimIsAskedAbout(t *testing.T) {
 		"SINCE The start of the run, as seconds, asked after the claim",
 		"SINCE The start of the run, as milliseconds, asked after the claim",
 	)
-	if f.sinceAsked != 5+2+2+2 {
-		// Five questions, of which three get the two pages of the whole
+	if f.sinceAsked != 7+3+2+2 {
+		// Seven questions, of which four get the two pages of the whole
 		// library, then two more, of which one does.
-		t.Errorf("a syncPoint was asked with %d times, want 11", f.sinceAsked)
+		t.Errorf("a syncPoint was asked with %d times, want 14", f.sinceAsked)
 	}
 }
 
@@ -273,8 +277,10 @@ func TestOnlyHarmlessValuesArePrinted(t *testing.T) {
 		{value{"text", "player"}, "text of 6 characters"},
 		{value{"text", "ABCDEF"}, "text of 6 characters"},
 		{value{"text", "someone@example.com"}, "text of 19 characters"},
-		{value{"text", "2026-12-30"}, "text of 10 characters"},
-		{value{"text", "9f1c2d3e-0000-4a4a-8b8b-123456789abc"}, "text of 36 characters"},
+		{value{"text", "2026-12-30"}, "a date"},
+		{value{"text", "https://m.media-amazon.com/images/abc123456.jpg"}, "an address at m.media-amazon.com"},
+		{value{"text", "amzn1.adg.product.9f1c2d3e-0000-4a4a-8b8b-123456789abc"}, "an id that starts amzn1.adg.product."},
+		{value{"text", "9f1c2d3e-0000-4a4a-8b8b-123456789abc"}, "a uuid"},
 		{value{"number", "1798632000"}, "number of 10 digits"},
 		{value{"number", "1798632000000"}, "number of 13 digits"},
 	} {
