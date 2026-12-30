@@ -1,7 +1,25 @@
 // Package amazongames is a client for the Amazon Games services that hold a
 // player's library: signing in and listing what an account owns.
 //
-// It is unofficial and the services are not a public API. There is no client
-// yet: docs/amazon-games-services.md describes the services, and the client is
-// written from it once the description is validated.
+// It is unofficial and the services are not a public API. How they behave is
+// described in docs/amazon-games-services.md, which the client is written
+// from.
+//
+// A [Client] keeps nothing about a player. Signing in takes two calls with
+// the player's browser in between, and the caller holds what is needed from
+// one to the other:
+//
+//	client, err := amazongames.New(http.DefaultClient)
+//	pending, address := client.StartSignIn()
+//	// The player opens address, signs in, and pastes the address the
+//	// browser lands on.
+//	code, err := amazongames.AuthorizationCode(pasted)
+//	signIn, err := client.SignIn(ctx, pending, code)
+//
+// Signing in registers a device on the player's Amazon account. The caller
+// stores the [SignIn], which is a secret, and passes it to every call. No
+// call renews it but [Client.Renew] and [Client.Fresh], which return the
+// sign-in to store in its place.
+//
+// What goes wrong is told apart with [errors.Is]: see the Err constants.
 package amazongames
