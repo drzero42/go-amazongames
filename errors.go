@@ -28,7 +28,9 @@ const (
 	// sent to Amazon.
 	ErrSignInAgain Sentinel = "amazongames: the sign-in no longer works, the player must sign in again"
 	// ErrUnauthorized: the access token is not accepted, and renewing the
-	// sign-in is the thing to try.
+	// sign-in is the thing to try. The library service said so with a 401 or
+	// a 403, or the call was not sent to Amazon because the sign-in has no
+	// access token or its access token has run out.
 	ErrUnauthorized Sentinel = "amazongames: Amazon did not accept the access token"
 	// ErrRateLimited: Amazon answered 429, and waiting as long as the client
 	// was allowed to did not help.
@@ -55,7 +57,8 @@ type Error struct {
 
 	// Code and Message are what Amazon's error document says, when the
 	// answer was one: the sign-in service's response.error.code and
-	// response.error.message, or its error and error_description.
+	// response.error.message, or its error and error_description, or the
+	// library service's __type.
 	Code    string
 	Message string
 
