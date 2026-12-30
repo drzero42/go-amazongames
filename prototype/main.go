@@ -10,7 +10,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -21,6 +23,7 @@ const usage = `steps:
   library   ask for the library
   signout   deregister the device
   show      print what is kept under a name, without its secrets
+  shape     print a kept answer again, without its secrets: shape [-name N] <file under .local/raw>
 
 every step takes -name, under which the pending sign-in and the sign-in are kept in .local (default "first")`
 
@@ -72,6 +75,8 @@ func run(args []string) error {
 		return stepSignOut(*name, *api, *fake)
 	case "show":
 		return stepShow(*name)
+	case "shape":
+		return stepShape(*name, fs.Arg(0))
 	default:
 		return errors.New(usage)
 	}
@@ -276,4 +281,32 @@ func needSignIn(name string) (*state, error) {
 		return nil, fmt.Errorf("signing in was never finished under %q", name)
 	}
 	return s, nil
+}
+
+// stepShape prints an answer kept earlier, hidden as it was when it came.
+func stepShape(name, file string) error {
+	s, err := loadState(name)
+	if err != nil {
+		return err
+	}
+	data, err := os.ReadFile(filepath.Join(localDir, "raw", filepath.Base(file))) //nolint:gosec // only a file under .local/raw
+	if err != nil {
+		return err
+	}
+	var record struct {
+		Request struct {
+			Header http.Header     `json:"header"`
+			Body   json.RawMessage `json:"body"`
+		} `json:"request"`
+		Answer struct {
+			Status int         `json:"status"`
+			Header http.Header `json:"header"`
+			Body   string      `json:"body"`
+		} `json:"answer"`
+	}
+	if err := json.Unmarshal(data, &record); err != nil {
+		return err
+	}
+	report(&answer{status: record.Answer.Status, header: record.Answer.Header, body: []byte(record.Answer.Body), file: file}, s.secrets())
+	return nil
 }
