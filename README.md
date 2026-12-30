@@ -8,11 +8,9 @@ services it talks to are not a public API: Amazon can change them without notice
 
 ## Status
 
-Early. There is no client yet. The work goes in this order:
-
-1. `docs/amazon-games-services.md` describes how the services work.
-2. A prototype checks every statement in it against Amazon.
-3. The client is written from the checked description.
+Early. `docs/amazon-games-services.md` describes how the services work, checked against
+Amazon as far as an account that owns nothing allows, and the client is written from it. So
+far it signs in and renews a sign-in. Reading the library and signing out are next.
 
 Until a `v1`, any release may change the interface.
 
