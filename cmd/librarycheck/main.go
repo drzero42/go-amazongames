@@ -200,6 +200,7 @@ func askSince(ctx context.Context, cfg settings, client *amazongames.Client, p *
 	answer, _ := nextLine(ctx, lines)
 	if !strings.EqualFold(answer, "claimed") {
 		rep.line("THE CLAIM: skipped")
+		rep.line("")
 		return signIn
 	}
 	rep.line("THE CLAIM: the player says a game was claimed")
