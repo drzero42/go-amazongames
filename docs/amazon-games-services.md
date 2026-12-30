@@ -7,7 +7,7 @@ The client is written from this page.
 seen Amazon do it. A statement Amazon confirms gets `[validated YYYY-MM-DD]` after it; one
 Amazon contradicts is corrected first. [Not yet known](#not-yet-known) lists what we could not
 settle without calling Amazon, and
-[What the prototype's account cannot show](#what-the-prototypes-account-cannot-show) lists
+[What the prototype cannot show](#what-the-prototype-cannot-show) lists
 what stays unvalidated after the prototype has run.
 
 ## Client identity
@@ -176,23 +176,33 @@ page is the same request with that `nextToken`. The library is complete when an 
 An entitlement is one thing the account owns. Each has an `id` and a `product` with at least
 `id` (of the shape `amzn1.adg.product.<uuid>`) and `title`.
 
-`syncPoint` asks for only what changed since an earlier answer. This client always asks for
-the whole library.
+An access token that has run out is answered with a 401 or a 403, not with a 200. An account
+that owns nothing is answered with a 200 whose `entitlements` is an empty list.
+
+`syncPoint` asks for only what changed since an earlier answer. What such an answer holds, and
+whether it tells what the account no longer owns, is not known, and an account that owns
+nothing cannot show it. The client does not offer it until an account can: the library call
+always sends `null` and gets the whole library.
 
 ## Rate limits
 
 Nothing is known about how fast these services may be called or how they say "slow down". The
 client waits on a 429 and honours `Retry-After`.
 
-## What the prototype's account cannot show
+## What the prototype cannot show
 
-The prototype's account may own nothing. Until an account that owns enough has been used,
-these stay unvalidated, and the client acts on them as
+The prototype's account may own nothing, and the prototype checks only what Amazon answers at
+once. These stay unvalidated until an account that owns enough has been used, or until Amazon
+is seen doing them, and the client acts on them as
 [ADR 0001](adr/0001-acting-on-what-the-prototype-could-not-see.md) says:
 
 - What an entitlement holds, beyond what the page above says.
 - How a further page is asked for, and that an answer without `nextToken` is the last.
 - What a failed page looks like.
+- What an access token that has run out gets on a library call. The prototype sends a token
+  Amazon never issued, which is not the same.
+- How long a refresh token lives.
+- What a `syncPoint` answer holds.
 - Rate limits.
 
 ## Not yet known
@@ -205,8 +215,8 @@ The prototype answers these.
   one that registers the device?
 - Which Amazon sites can a player sign in on: only `amazon.com`, or their own country's?
 - How long does the authorization code live?
-- How long do the access token and the refresh token live? Does renewing ever give a new
-  refresh token?
+- How long does the access token live, by `expires_in`? Does renewing ever give a new refresh
+  token?
 - What do a refused code and a refused refresh token look like: the status and the document?
 - What does Amazon answer when it wants something from the player first, such as a
   confirmation by e-mail or a second factor? Does that happen in the browser only?
@@ -235,7 +245,7 @@ The prototype answers these.
   from anything else an account can own?
 - Is anything about the product in the player's language or country, and can the caller
   choose which?
-- What does an expired access token get: a status, a document, or an empty list?
+- What does an access token Amazon never issued get: a status, a document, or an empty list?
 - Is there anything else the app's services tell about the account or what it owns?
 
 **Limits**

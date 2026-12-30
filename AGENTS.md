@@ -14,10 +14,11 @@ unofficial, and Amazon's services are not a public API. What it should do first 
 3. **The client.** It relies on validated statements. When Amazon turns out to behave
    differently, correct the description first, then the code.
 
-The prototype's account may own nothing, or too little to fill one page of a library. What it
-therefore cannot show (what an entitlement holds, how a further page is asked for, what a
-failed page looks like, rate limits) is stated in the description as not validated, and the
-client acts on it all the same. It then refuses whatever it cannot read as a complete library,
+The prototype's account may own nothing, or too little to fill one page of a library, and the
+prototype checks only what Amazon answers at once: it does not wait for a token to run out.
+What it therefore cannot show (what an entitlement holds, how a further page is asked for, what
+a failed page looks like, what an expired access token gets, rate limits) is stated in the
+description as not validated, and the client acts on it all the same. It then refuses whatever it cannot read as a complete library,
 and returns no library unless every page succeeded. Such a statement is validated and marked
 as soon as an account makes that possible
 (`docs/adr/0001-acting-on-what-the-prototype-could-not-see.md`).
@@ -59,7 +60,8 @@ client never imports it and no code is carried over from it.
   Amazon says to try again later, is the client's. How long to keep trying is the caller's,
   through the `context` and options. A refused sign-in and a rate limit reach the caller as
   typed errors it can test with `errors.Is` or `errors.As`.
-- **Connections are reused.** One sync makes all its calls through the same HTTP client.
+- **Connections are reused.** All calls made with one client go through the HTTP client the
+  caller supplied.
 - **No caller in the code.** Nothing is imported from, named after or shaped for one caller.
 - **Scope.** The Amazon Games app's services: signing in, renewing a sign-in, signing out, the
   account, what the account owns, and whatever else of that kind the description shows can be
