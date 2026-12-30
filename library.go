@@ -16,7 +16,8 @@ type Entitlement struct {
 	ID      string
 	Product Product
 	// Raw is the record as Amazon sent it, for what the fields above leave
-	// out. An Entitlement marshals to it, and unmarshals from it.
+	// out. An Entitlement marshals to that record, which encoding/json
+	// writes without its spaces, and unmarshals from one.
 	Raw json.RawMessage
 }
 
@@ -29,7 +30,7 @@ type Product struct {
 
 // MarshalJSON gives Amazon's record back as it was sent.
 func (e Entitlement) MarshalJSON() ([]byte, error) {
-	if e.Raw == nil {
+	if len(e.Raw) == 0 {
 		return json.Marshal(entitlementFields{ID: e.ID, Product: e.Product})
 	}
 	return e.Raw, nil
@@ -79,6 +80,7 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 
 	library := []Entitlement{}
 	var nextToken *string
+	asked := map[string]bool{}
 	for {
 		r := request{
 			service: ServiceLibrary,
@@ -122,18 +124,22 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 			return nil, unreadable(r, errors.New("it has no list of entitlements"))
 		}
 		for _, e := range *page.Entitlements {
-			if e.Product.ID == "" {
-				return nil, unreadable(r, errors.New("it has an entitlement without a product id"))
+			if e.ID == "" || e.Product.ID == "" {
+				return nil, unreadable(r, errors.New("it has an entitlement without an id or without a product id"))
 			}
 		}
 		library = append(library, *page.Entitlements...)
 
-		if page.NextToken == nil || *page.NextToken == "" {
+		// Only an answer without a next token is the last page. Paging has
+		// not been seen, so a token that is empty, or that was asked with
+		// before, is not taken for the end of a library or followed for ever.
+		if page.NextToken == nil {
 			return library, nil
 		}
-		if nextToken != nil && *nextToken == *page.NextToken {
-			return nil, unreadable(r, errors.New("it names itself as the next page"))
+		if *page.NextToken == "" || asked[*page.NextToken] {
+			return nil, unreadable(r, errors.New("it names no further page that was not asked for already"))
 		}
+		asked[*page.NextToken] = true
 		nextToken = page.NextToken
 	}
 }

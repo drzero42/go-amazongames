@@ -254,6 +254,8 @@ func TestAPageThatCannotBeReadAsALibraryFailsTheCall(t *testing.T) {
 		"an entitlement without a product id":      `{"entitlements":[{"id":"ent-1","product":{"title":"Game 1"}}]}`,
 		"a next token that is no text":             `{"entitlements":[],"nextToken":7}`,
 		"the next token that was just asked with":  page("token-2", 5),
+		"a next token that is empty":               `{"entitlements":[],"nextToken":""}`,
+		"an entitlement without an id":             `{"entitlements":[{"product":{"id":"amzn1.adg.product.1","title":"Game 1"}}]}`,
 		"an error document in place of a library":  `{"__type":"com.amazon.coral.service#UnknownOperationException"}`,
 		"a list, where a document is expected":     `[]`,
 		"nothing at all":                           ``,
@@ -281,6 +283,42 @@ func TestAPageThatCannotBeReadAsALibraryFailsTheCall(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestTheLibraryDoesNotFollowNextTokensInACircle(t *testing.T) {
+	c, f := newFake(t, func(w http.ResponseWriter, r received) {
+		switch r.json(t)["nextToken"] {
+		case nil, "token-b":
+			answer(w, http.StatusOK, page("token-a", 1))
+		default:
+			answer(w, http.StatusOK, page("token-b", 2))
+		}
+	})
+
+	library, err := c.Library(context.Background(), testSignIn())
+
+	checkKind(t, err, ErrUnexpectedAnswer)
+	if library != nil {
+		t.Errorf("a library of %d entitlements came with the error", len(library))
+	}
+	if n := len(f.seen()); n != 3 {
+		t.Errorf("%d requests were sent, want 3", n)
+	}
+}
+
+func TestANextTokenThatIsNullEndsTheLibrary(t *testing.T) {
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) {
+		answer(w, http.StatusOK, `{"entitlements":[`+entitlement(1)+`],"nextToken":null}`)
+	})
+
+	library, err := c.Library(context.Background(), testSignIn())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(library) != 1 {
+		t.Errorf("the library has %d entitlements, want 1", len(library))
 	}
 }
 
