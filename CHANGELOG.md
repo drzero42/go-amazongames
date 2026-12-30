@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 (2026-12-30)
+
+## What's Changed
+* feat: add librarycheck, a program that checks the client against a real library by @drzero42 in https://github.com/drzero42/go-amazongames/pull/17
+
+
+**Full Changelog**: https://github.com/drzero42/go-amazongames/compare/v0.1.0...v0.2.0
+
 ## 0.1.0 (2026-12-30)
 
 ### Summary
