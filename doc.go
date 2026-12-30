@@ -28,5 +28,7 @@
 //	// Store signIn when renewed is true.
 //	library, err := client.Library(ctx, signIn)
 //
+// [Client.SignOut] deregisters the device, which ends the sign-in.
+//
 // What goes wrong is told apart with [errors.Is]: see the Err constants.
 package amazongames

@@ -30,7 +30,9 @@ const (
 	// ErrUnauthorized: the access token is not accepted, and renewing the
 	// sign-in is the thing to try. The library service said so with a 401 or
 	// a 403, or the call was not sent to Amazon because the sign-in has no
-	// access token or its access token has run out.
+	// access token or its access token has run out. Signing
+	// out fails with it when Amazon refuses the access token: the device is
+	// then still registered.
 	ErrUnauthorized Sentinel = "amazongames: Amazon did not accept the access token"
 	// ErrRateLimited: Amazon answered 429, and waiting as long as the client
 	// was allowed to did not help.
