@@ -202,6 +202,10 @@ device's tokens:
 
 `[validated 2026-12-30]`
 
+The tokens do not end at once. A library call and a renewal sent right after the 200 were
+both still answered as before signing out; two seconds later, and from then on, both were
+refused. `[validated 2026-12-30]`
+
 It is taken to remove the device from the player's Amazon account as well.
 
 ### What Amazon refuses
@@ -270,10 +274,26 @@ An access token that has run out is taken to be answered with a 401 or a 403, no
 That is not validated, and the 500 for a signed-out device's token shows that Amazon does not
 answer every access token it no longer accepts with a 401.
 
-`syncPoint` asks for only what changed since an earlier answer. What such an answer holds, and
-whether it tells what the account no longer owns, is not known, and an account that owns
-nothing cannot show it. The client does not offer it until an account can: the library call
-always sends `null` and gets the whole library.
+`syncPoint` is a date. Sent as a number it is accepted: 0, the current time in seconds, the
+current time in milliseconds and an hour ago in seconds each get, for an account that owns
+nothing, the same 200 with `{"entitlements": []}` as `null` does. Sent as text it is refused,
+whatever the text (empty, made up, a time in digits, an RFC 3339 time): a 400 whose body is
+JSON, `{"__type": "com.amazon.coral.service#SerializationException", "Message": "STRING_VALUE
+cannot be converted to Date"}`. `[validated 2026-12-30]`
+
+It is taken to ask for only what changed since that date. Not known, and not to be seen with
+an account that owns nothing:
+
+- whether the number counts seconds or milliseconds: Amazon accepts both and answers both the
+  same,
+- what the answer holds when something changed, and whether it tells what the account no
+  longer owns,
+- whether an answer names the date to ask with next. The answer to an account that owns
+  nothing names none.
+
+The client does not offer `syncPoint` until an account can show these: the library call
+always sends `null` and gets the whole library. A date in the wrong unit would be answered
+like "nothing changed", which a caller could not tell from the truth.
 
 ## Rate limits
 
@@ -296,7 +316,7 @@ is seen doing them, and the client acts on them as
 - What an access token that has run out gets on a library call. The prototype sent a token
   Amazon never issued and the token of a signed-out device, which are not the same.
 - How long a refresh token lives.
-- What a `syncPoint` answer holds.
+- What a `syncPoint` answer holds when something changed, and the unit of its date.
 - Rate limits.
 
 ## Not yet known
