@@ -32,7 +32,7 @@ func redact(v any, key string, hide bool, secrets []secret) any {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 		for k, child := range t {
-			out[k] = redact(child, k, hide || k == "customer_info", secrets)
+			out[k] = redact(child, k, hide || k == "customer_info" || secretKey.MatchString(k), secrets)
 		}
 		return out
 	case []any:
@@ -42,14 +42,11 @@ func redact(v any, key string, hide bool, secrets []secret) any {
 		}
 		return out
 	case string:
-		replaced := redactText(t, secrets)
-		if replaced != t {
-			return replaced
-		}
+		// Hidden text is hidden whole: replacing a known secret inside it would print the rest.
 		if hide || secretKey.MatchString(key) || len(t) > longText {
 			return fmt.Sprintf("<text, %d characters>", len(t))
 		}
-		return t
+		return redactText(t, secrets)
 	default:
 		return v
 	}

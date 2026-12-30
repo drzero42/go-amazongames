@@ -15,14 +15,14 @@ import (
 )
 
 const usage = `steps:
-  signin    start a sign-in, wait for the landing address, register the device (the player runs this)
+  signin    start signing in, wait for the landing address, register the device (the player runs this)
   code      send a registration with the code used before (-again) or a made-up one (-made-up)
   renew     renew the access token
   library   ask for the library
   signout   deregister the device
-  show      print what is kept about a sign-in, without its secrets
+  show      print what is kept under a name, without its secrets
 
-every step takes -name, the sign-in under .local to use (default "first")`
+every step takes -name, under which the pending sign-in and the sign-in are kept in .local (default "first")`
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -40,7 +40,7 @@ func run(args []string) error {
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	id := defaultIdentity()
-	name := fs.String("name", "first", "the sign-in under .local to use")
+	name := fs.String("name", "first", "the name the pending sign-in and the sign-in are kept under in .local")
 	api := fs.String("api", "api.amazon.com", "the host of the sign-in service")
 	site := fs.String("site", "www.amazon.com", "the Amazon site the player signs in on")
 	deviceName := fs.String("device-name", "", "a device name to send with the registration")
@@ -53,14 +53,15 @@ func run(args []string) error {
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	var name2 *string
+	// Nothing given means null in the registration, as the description has it.
+	var sentDeviceName *string
 	if *deviceName != "" {
-		name2 = deviceName
+		sentDeviceName = deviceName
 	}
 
 	switch args[0] {
 	case "signin":
-		return stepSignIn(id, *name, *site, *api, name2)
+		return stepSignIn(id, *name, *site, *api, sentDeviceName)
 	case "code":
 		return stepCode(id, *name, *api, *again, *fake)
 	case "renew":
@@ -77,8 +78,8 @@ func run(args []string) error {
 }
 
 func stepSignIn(id identity, name, site, api string, deviceName *string) error {
-	if _, err := os.Stat(statePath(name)); err == nil {
-		return fmt.Errorf("a sign-in named %q is already kept; choose another -name", name)
+	if kept, err := loadState(name); err == nil && kept.Pending.Code != "" {
+		return fmt.Errorf("a code or a sign-in is already kept under %q; choose another -name", name)
 	}
 	serial := newSerial()
 	s := &state{Pending: pending{Site: site, Serial: serial, ClientID: clientID(serial), Verifier: newVerifier()}}
@@ -103,37 +104,37 @@ func stepSignIn(id identity, name, site, api string, deviceName *string) error {
 	if err := saveState(name, s); err != nil {
 		return err
 	}
-	return register(id, name, api, s, code, deviceName)
+	return register("register", id, name, api, s, code, deviceName)
 }
 
 // register sends the registration and, when Amazon accepts it, keeps the sign-in.
-func register(id identity, name, api string, s *state, code string, deviceName *string) error {
+func register(label string, id identity, name, api string, s *state, code string, deviceName *string) error {
 	sent := time.Now()
-	a, err := send(registerRequest(id, api, s.Pending, code, deviceName))
+	a, err := send(registerRequest(label, id, api, s.Pending, code, deviceName))
 	if err != nil {
 		return err
 	}
 	var doc any
 	if json.Unmarshal(a.body, &doc) == nil {
-		if ok := dig(doc, "response", "success"); ok != nil && s.SignIn == nil {
-			life, kind := seconds(dig(ok, "tokens", "bearer", "expires_in"))
+		if success := dig(doc, "response", "success"); success != nil && s.SignIn == nil {
+			life, kind := seconds(dig(success, "tokens", "bearer", "expires_in"))
 			s.SignIn = &signIn{
-				AccessToken:  digText(ok, "tokens", "bearer", "access_token"),
-				RefreshToken: digText(ok, "tokens", "bearer", "refresh_token"),
+				AccessToken:  digText(success, "tokens", "bearer", "access_token"),
+				RefreshToken: digText(success, "tokens", "bearer", "refresh_token"),
 				ExpiresAt:    sent.Add(life),
-				UserID:       digText(ok, "extensions", "customer_info", "user_id"),
-				Name:         digText(ok, "extensions", "customer_info", "name"),
-				GivenName:    digText(ok, "extensions", "customer_info", "given_name"),
+				UserID:       digText(success, "extensions", "customer_info", "user_id"),
+				Name:         digText(success, "extensions", "customer_info", "name"),
+				GivenName:    digText(success, "extensions", "customer_info", "given_name"),
 			}
 			if err := saveState(name, s); err != nil {
 				return err
 			}
 			fmt.Printf("signed in; expires_in is %s, %s\n", kind, life)
 			fmt.Printf("device serial as sent: %t\n",
-				digText(ok, "extensions", "device_info", "device_serial_number") == s.Pending.Serial)
+				digText(success, "extensions", "device_info", "device_serial_number") == s.Pending.Serial)
 		}
 	}
-	report(a, s.secrets())
+	report(a, append(s.secrets(), secret{code, "code as sent"}))
 	return nil
 }
 
@@ -146,17 +147,14 @@ func stepCode(id identity, name, api string, again, fake bool) error {
 		return errors.New("give one of -again and -made-up")
 	}
 	if s.Pending.Code == "" {
-		return errors.New("this sign-in has no code kept")
+		return errors.New("no code is kept under this name")
 	}
-	code := s.Pending.Code
+	// With no sign-in kept yet, -again is how a registration that never got an answer is retried.
+	code, label := s.Pending.Code, "code-again"
 	if fake {
-		code = madeUp(code)
+		code, label = madeUp(code), "code-made-up"
 	}
-	// A sign-in is kept only by the signin step: s.SignIn is set here, so register leaves it.
-	if s.SignIn == nil {
-		return errors.New("this sign-in was never finished; the code may still be good")
-	}
-	return register(id, name, api, s, code, nil)
+	return register(label, id, name, api, s, code, nil)
 }
 
 func stepRenew(id identity, name, api string, fake bool) error {
@@ -197,7 +195,7 @@ func stepRenew(id identity, name, api string, fake bool) error {
 			return nil
 		}
 	}
-	report(a, append(s.secrets(), secret{token, "made-up refresh token"}))
+	report(a, append(s.secrets(), secret{token, "refresh token as sent"}))
 	return nil
 }
 
@@ -228,7 +226,7 @@ func stepLibrary(id identity, name, hash string, fake bool) error {
 			fmt.Printf("entitlements: %T\n", list)
 		}
 	}
-	report(a, append(s.secrets(), secret{token, "made-up access token"}))
+	report(a, append(s.secrets(), secret{token, "access token as sent"}))
 	return nil
 }
 
@@ -245,7 +243,7 @@ func stepSignOut(name, api string, fake bool) error {
 	if err != nil {
 		return err
 	}
-	report(a, append(s.secrets(), secret{token, "made-up access token"}))
+	report(a, append(s.secrets(), secret{token, "access token as sent"}))
 	return nil
 }
 
@@ -275,7 +273,7 @@ func needSignIn(name string) (*state, error) {
 		return nil, err
 	}
 	if s.SignIn == nil {
-		return nil, fmt.Errorf("the sign-in named %q was never finished", name)
+		return nil, fmt.Errorf("signing in was never finished under %q", name)
 	}
 	return s, nil
 }

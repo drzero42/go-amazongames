@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
 // Everything the prototype keeps is under here, which git ignores.
 const localDir = ".local"
 
-// pending is what a sign-in in progress needs between starting and finishing it. The code
+// pending is the pending sign-in: what is needed between starting to sign in and finishing. The code
 // is kept too, so that it can be sent a second time.
 type pending struct {
 	Site     string `json:"site"`
@@ -44,12 +45,17 @@ func checkRepoRoot() error {
 	return nil
 }
 
+var plainName = regexp.MustCompile(`^[a-z0-9-]+$`)
+
 func statePath(name string) string { return filepath.Join(localDir, name+".json") }
 
 func loadState(name string) (*state, error) {
+	if !plainName.MatchString(name) {
+		return nil, fmt.Errorf("-name %q: use lower-case letters, digits and hyphens", name)
+	}
 	data, err := os.ReadFile(statePath(name)) //nolint:gosec // the name comes from the command line of a throwaway program
 	if err != nil {
-		return nil, fmt.Errorf("no sign-in named %q under %s: %w", name, localDir, err)
+		return nil, fmt.Errorf("nothing named %q under %s: %w", name, localDir, err)
 	}
 	var s state
 	if err := json.Unmarshal(data, &s); err != nil {
@@ -59,6 +65,9 @@ func loadState(name string) (*state, error) {
 }
 
 func saveState(name string, s *state) error {
+	if !plainName.MatchString(name) {
+		return fmt.Errorf("-name %q: use lower-case letters, digits and hyphens", name)
+	}
 	if err := os.MkdirAll(localDir, 0o700); err != nil {
 		return err
 	}

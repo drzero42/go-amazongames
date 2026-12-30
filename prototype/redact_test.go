@@ -12,7 +12,7 @@ func TestRedactHidesSecretsAndKeepsShape(t *testing.T) {
 			"mac_dms":{"device_private_key":"PRIVATEKEY","adp_token":"ADPTOKEN"}},
 		"extensions":{"customer_info":{"user_id":"amzn1.account.WHO","name":"Jo Player","given_name":"Jo","home_region":"NA","surprise":"jo@example.com"},
 			"device_info":{"device_name":"Jo's 2nd AGSLauncher for Windows","device_serial_number":"0123456789abcdef","device_type":"A2UMVHOX7UP4V7"}}}},
-		"nextToken":"PAGE2","entitlements":[],"message":"fine"}`
+		"nextToken":"PAGE2","cookies":[{"Name":"session","Value":"COOKIEVALUE"}],"entitlements":[],"message":"fine"}`
 	var v any
 	if err := json.Unmarshal([]byte(doc), &v); err != nil {
 		t.Fatal(err)
@@ -23,7 +23,7 @@ func TestRedactHidesSecretsAndKeepsShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := string(out)
-	for _, leaked := range []string{"SECRETACCESS", "SECRETREFRESH", "PRIVATEKEY", "ADPTOKEN", "amzn1.account.WHO", "Jo Player", "jo@example.com", "0123456789abcdef", "PAGE2", "\"NA\"", "Jo's"} {
+	for _, leaked := range []string{"SECRETACCESS", "SECRETREFRESH", "PRIVATEKEY", "ADPTOKEN", "amzn1.account.WHO", "Jo Player", "Player", "jo@example.com", "0123456789abcdef", "PAGE2", "COOKIEVALUE", "\"NA\"", "Jo's"} {
 		if strings.Contains(got, leaked) {
 			t.Errorf("%q is printed: %s", leaked, got)
 		}

@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -63,8 +64,9 @@ func send(r request) (*answer, error) {
 	record := map[string]any{
 		"time":    started.Format(time.RFC3339),
 		"took_ms": time.Since(started).Milliseconds(),
-		"request": map[string]any{"method": "POST", "url": r.url, "header": req.Header, "body": json.RawMessage(body)},
-		"answer":  map[string]any{"status": resp.StatusCode, "header": resp.Header, "body": string(raw)},
+		"request": map[string]any{"method": "POST", "url": r.url, "header": req.Header, "body": json.RawMessage(body),
+			"also_sent": "Go's own Accept-Encoding: gzip, and User-Agent: Go-http-client where no User-Agent is listed"},
+		"answer": map[string]any{"status": resp.StatusCode, "header": resp.Header, "body": string(raw)},
 	}
 	dir := filepath.Join(localDir, "raw")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -75,7 +77,12 @@ func send(r request) (*answer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return a, os.WriteFile(a.file, data, 0o600)
+	// An answer that could not be kept is still an answer: a registration must not be lost to it.
+	if err := os.WriteFile(a.file, data, 0o600); err != nil {
+		fmt.Fprintln(os.Stderr, "prototype: the raw answer was not kept:", err)
+		a.file = "nowhere"
+	}
+	return a, nil
 }
 
 // report prints what Amazon answered, with nothing secret in it.
@@ -98,7 +105,7 @@ func report(a *answer, secrets []secret) {
 		text := redactText(string(a.body), secrets)
 		fmt.Printf("body: not JSON, %d bytes", len(a.body))
 		if len(text) > 300 {
-			text = text[:300] + "…"
+			text = strings.ToValidUTF8(text[:300], "") + "…"
 		}
 		fmt.Printf(": %q\n", text)
 	} else {
@@ -133,11 +140,11 @@ func digText(v any, keys ...string) string {
 func seconds(v any) (time.Duration, string) {
 	switch t := v.(type) {
 	case string:
-		d, err := time.ParseDuration(t + "s")
+		n, err := strconv.ParseFloat(t, 64)
 		if err != nil {
 			return 0, fmt.Sprintf("text that is not a number: %q", t)
 		}
-		return d, "text"
+		return time.Duration(n * float64(time.Second)), "text"
 	case float64:
 		return time.Duration(t * float64(time.Second)), "a number"
 	default:
@@ -145,9 +152,9 @@ func seconds(v any) (time.Duration, string) {
 	}
 }
 
-func registerRequest(id identity, api string, p pending, code string, deviceName *string) request {
+func registerRequest(label string, id identity, api string, p pending, code string, deviceName *string) request {
 	return request{
-		label: "register",
+		label: label,
 		url:   "https://" + api + "/auth/register",
 		body: map[string]any{
 			"auth_data": map[string]any{
