@@ -144,6 +144,11 @@ func run(ctx context.Context, cfg settings) bool {
 			maxPages: len(rec.answers()) + 2,
 		}
 		signIn = askSince(ctx, cfg, client, p, signIn, started, library, lines, rep)
+		// This is asked last: should Amazon end a sign-in over it, nothing
+		// else is lost.
+		if a, err := p.wrongHash(ctx, signIn); err == nil {
+			rep.wrongHash(a, len(rec.answers()[0].entitlements))
+		}
 	}
 
 	signedOut := signOut(client, signIn, out)

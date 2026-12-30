@@ -178,7 +178,7 @@ func (p *probe) since(ctx context.Context, signIn amazongames.SignIn, q question
 			got.stopped = "the run was interrupted"
 			return got
 		}
-		a, token, err := p.ask(ctx, signIn, q.since, next)
+		a, token, err := p.ask(ctx, signIn, &q.since, next, deviceHash(signIn))
 		if err != nil {
 			got.stopped = "a request got no answer from Amazon"
 			return got
@@ -202,15 +202,34 @@ func (p *probe) since(ctx context.Context, signIn amazongames.SignIn, q question
 	}
 }
 
+// deviceHash is the hardwareHash of the device a sign-in belongs to, as the
+// client sends it.
+func deviceHash(signIn amazongames.SignIn) string {
+	sum := sha256.Sum256([]byte(signIn.DeviceSerial))
+	return strings.ToUpper(hex.EncodeToString(sum[:]))
+}
+
+// wrongHash asks for the first page of the library with a hardwareHash that
+// is no device's: 64 zeros. Whether Amazon checks the hash for an account
+// that owns something is not known.
+func (p *probe) wrongHash(ctx context.Context, signIn amazongames.SignIn) (answer, error) {
+	if err := sleep(ctx, p.pause); err != nil {
+		return answer{}, err
+	}
+	a, _, err := p.ask(ctx, signIn, nil, nil, strings.Repeat("0", 64))
+	return a, err
+}
+
 // ask sends the library request of docs/amazon-games-services.md with a
 // syncPoint, and describes the answer.
-func (p *probe) ask(ctx context.Context, signIn amazongames.SignIn, since int64, next *string) (answer, *string, error) {
+//
+// since is the syncPoint, or nil for none, which asks for the library.
+func (p *probe) ask(ctx context.Context, signIn amazongames.SignIn, since *int64, next *string, hardwareHash string) (answer, *string, error) {
 	identity := amazongames.AppIdentity()
 	endpoint := p.endpoint
 	if endpoint == "" {
 		endpoint = amazongames.DefaultEndpoints().Library
 	}
-	hardwareHash := sha256.Sum256([]byte(signIn.DeviceSerial))
 	body, err := json.Marshal(map[string]any{
 		"Operation":       "GetEntitlements",
 		"clientId":        "Sonic",
@@ -219,7 +238,7 @@ func (p *probe) ask(ctx context.Context, signIn amazongames.SignIn, since int64,
 		"maxResults":      50,
 		"productIdFilter": nil,
 		"keyId":           identity.KeyID,
-		"hardwareHash":    strings.ToUpper(hex.EncodeToString(hardwareHash[:])),
+		"hardwareHash":    hardwareHash,
 	})
 	if err != nil {
 		return answer{}, nil, err

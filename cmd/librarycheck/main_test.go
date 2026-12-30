@@ -37,6 +37,7 @@ type fakeAmazon struct {
 	mu           sync.Mutex
 	deregistered int
 	sinceAsked   int
+	wrongHashes  int
 }
 
 func newFakeAmazon(t *testing.T) *fakeAmazon {
@@ -91,11 +92,17 @@ func (f *fakeAmazon) serve(w http.ResponseWriter, r *http.Request) {
 	case entitlementsPath:
 		var asked struct {
 			SyncPoint *int64  `json:"syncPoint"`
+			Hash      string  `json:"hardwareHash"`
 			NextToken *string `json:"nextToken"`
 		}
 		if err := json.Unmarshal(body, &asked); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
+		}
+		if asked.Hash == strings.Repeat("0", 64) {
+			f.mu.Lock()
+			f.wrongHashes++
+			f.mu.Unlock()
 		}
 		if asked.SyncPoint != nil {
 			f.mu.Lock()
@@ -200,11 +207,15 @@ func TestReportDescribesTheLibraryWithoutWhatItHolds(t *testing.T) {
 		"Entitlements: 1. In the library read at the start: 0. Not in it: 1.",
 		"state: in 1 of 1; text; 1 different values, which look like: text of 4 characters x1",
 		"THE CLAIM: skipped",
+		"With the device's own hash that page held 50 entitlements.",
 	)
 	for _, secret := range private {
 		if strings.Contains(rep, secret) {
 			t.Errorf("the report holds %q:\n%s", secret, rep)
 		}
+	}
+	if f.wrongHashes != 1 {
+		t.Errorf("a wrong hardwareHash was asked with %d times, want once", f.wrongHashes)
 	}
 	if f.deregistered != 1 {
 		t.Errorf("the device was signed out %d times, want once", f.deregistered)
@@ -225,7 +236,7 @@ func TestAFailedLibraryIsReportedAndSignedOut(t *testing.T) {
 		"2: status 500; no content type; the body is no JSON object",
 		"from the 50 entitlements in those answers",
 	)
-	if strings.Contains(rep, "SINCE") || f.sinceAsked != 0 {
+	if strings.Contains(rep, "SINCE") || f.sinceAsked != 0 || f.wrongHashes != 0 {
 		t.Errorf("a syncPoint was asked with after the library failed:\n%s", rep)
 	}
 	if f.deregistered != 1 {

@@ -505,6 +505,17 @@ func (r *report) since(sa sinceAnswer, owned map[string]bool) {
 	r.line("")
 }
 
+// wrongHash reports on the first page of the library asked for with a
+// hardwareHash that is no device's. first is how many entitlements the
+// library's own first page held.
+func (r *report) wrongHash(a answer, first int) {
+	r.line("A WRONG HARDWARE HASH")
+	r.line("  The first page of the library, asked for with 64 zeros as the hardwareHash:")
+	r.line("  %s", describeAnswer(a))
+	r.line("  With the device's own hash that page held %d entitlements.", first)
+	r.line("")
+}
+
 // errorKind names an error by its kind, and by the status and code Amazon
 // answered with. It never prints the error's text, which can hold the start
 // of what Amazon sent.
