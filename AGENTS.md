@@ -19,7 +19,8 @@ therefore cannot show (what an entitlement holds, how a further page is asked fo
 failed page looks like, rate limits) is stated in the description as not validated, and the
 client acts on it all the same. It then refuses whatever it cannot read as a complete library,
 and returns no library unless every page succeeded. Such a statement is validated and marked
-as soon as an account makes that possible.
+as soon as an account makes that possible
+(`docs/adr/0001-acting-on-what-the-prototype-could-not-see.md`).
 
 Decisions a later reader would otherwise ask about are recorded under `docs/adr/`.
 
