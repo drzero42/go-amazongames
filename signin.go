@@ -383,10 +383,11 @@ func (c *Client) Fresh(ctx context.Context, s SignIn) (fresh SignIn, renewed boo
 }
 
 // SignOut deregisters the device s belongs to, which ends its tokens: the
-// sign-in is of no use after, and the caller forgets it. A nil error means
-// Amazon said it did so, which is taken to remove the device from the
-// player's Amazon account as well. Signing out a device that was signed out
-// already is answered the same.
+// sign-in is of no use after, and the caller forgets it. Amazon takes a
+// moment to end them, so a call made right after may still be answered. A
+// nil error means Amazon said it did so, which is taken to remove the device
+// from the player's Amazon account as well. Signing out a device that was
+// signed out already is answered the same.
 //
 // It does not renew s. An access token Amazon does not accept fails with an
 // error that is [ErrUnauthorized], and so does a sign-in without one, which

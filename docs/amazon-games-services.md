@@ -202,6 +202,10 @@ device's tokens:
 
 `[validated 2026-12-30]`
 
+The tokens do not end at once. A library call and a renewal sent right after the 200 were
+both still answered as before signing out; two seconds later, and from then on, both were
+refused. `[validated 2026-12-30]`
+
 It is taken to remove the device from the player's Amazon account as well.
 
 ### What Amazon refuses
