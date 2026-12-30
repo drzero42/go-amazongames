@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.1.0 (2026-12-30)
+
+### Summary
+
+This is the first release of go-amazongames, an unofficial Go client for the services behind the Amazon Games app. It signs a player in, keeps the sign-in alive, reads the library of what the account owns, and signs out again.
+
+The client keeps nothing between calls: your program holds the sign-in and passes it to every call, and it supplies the `*http.Client`. Everything was run against Amazon with an account that owns nothing, so what an entitlement holds and how a library of more than one page is read have not been seen yet. If Amazon answers differently from what the client expects, the call fails with an error; it never returns part of a library.
+
+* Signing in takes two steps, because the player signs in at Amazon in a browser: `StartSignIn` gives the address to open, and `SignIn` finishes with the code from the address the browser ends on, which `AuthorizationCode` picks out. Signing in registers a device on the player's Amazon account, and `WithDeviceName` names it.
+* `Renew` gets a new access token, and `Fresh` renews only when the token is about to run out. No other call renews: store the sign-in they return.
+* `Library` returns every entitlement with its id, its product's id and title, and Amazon's whole record in `Raw`.
+* `SignOut` deregisters the device. Amazon takes a moment to end its tokens.
+* Errors can be tested with `errors.Is`: `ErrSignInAgain` when the player must sign in again, `ErrUnauthorized`, `ErrRateLimited`, `ErrUnreachable`, `ErrCodeRefused`, `ErrNoCode` and `ErrUnexpectedAnswer`. `*Error` carries Amazon's status and code.
+* The client waits when Amazon answers 429, and `WithPace` and `WithRateLimitPatience` set how fast it calls and how long it waits. `WithIdentity` and `WithEndpoints` replace the app identity and the addresses, should Amazon change them.
+* `docs/amazon-games-services.md` describes how Amazon's services behave, with a mark on each statement Amazon was seen to confirm.
+
+## What's Changed
+* docs: describe Amazon's services and record acting on what the prototype could not see by @drzero42 in https://github.com/drzero42/go-amazongames/pull/2
+* docs: add the glossary and record what the client expects of an expired access token by @drzero42 in https://github.com/drzero42/go-amazongames/pull/6
+* docs: mark the description with what the prototype saw Amazon do by @drzero42 in https://github.com/drzero42/go-amazongames/pull/10
+* feat: add the client, signing in and renewing by @drzero42 in https://github.com/drzero42/go-amazongames/pull/11
+* feat: add the library by @drzero42 in https://github.com/drzero42/go-amazongames/pull/14
+* feat: add signing out by @drzero42 in https://github.com/drzero42/go-amazongames/pull/13
+* docs: record what Amazon answers a syncPoint and when a signed-out device's tokens end by @drzero42 in https://github.com/drzero42/go-amazongames/pull/15
+
+## New Contributors
+* @drzero42 made their first contribution in https://github.com/drzero42/go-amazongames/pull/2
+
+**Full Changelog**: https://github.com/drzero42/go-amazongames/commits/v0.1.0
