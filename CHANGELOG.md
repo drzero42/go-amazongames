@@ -2,6 +2,16 @@
 
 ## 0.2.0 (2026-12-30)
 
+### Summary
+
+This release adds no call to the client. It adds `librarycheck`, a small program that shows how Amazon answers an account that owns games, which is what the client has not yet been tried with.
+
+Anyone with an Amazon Games library can run it with `go run github.com/drzero42/go-amazongames/cmd/librarycheck@v0.2.0`. It asks for one sign-in in a browser, reads the library, signs out again and prints a report that can be posted as it is. It talks to Amazon only and writes nothing to disk.
+
+* The report holds counts, the number of pages, the names of the fields and HTTP headers Amazon sends, and HTTP statuses. It prints a value only for a field with few different values, and says what any other value looks like, such as "a date and time". It holds no title, id, token or date.
+* The program registers a device named "go-amazongames probe" on the account and removes it before it ends, also when the library could not be read or the run is interrupted.
+* It also asks what changed since a few dates, which is what a `syncPoint` is for, and asks one page with a wrong `hardwareHash`. Both are things only an account that owns something can show.
+
 ## What's Changed
 * feat: add librarycheck, a program that checks the client against a real library by @drzero42 in https://github.com/drzero42/go-amazongames/pull/17
 
