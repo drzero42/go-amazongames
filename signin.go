@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -379,4 +380,45 @@ func (c *Client) Fresh(ctx context.Context, s SignIn) (fresh SignIn, renewed boo
 		return s, false, err
 	}
 	return fresh, true, nil
+}
+
+// SignOut deregisters the device s belongs to, which ends its tokens: the
+// sign-in is of no use after, and the caller forgets it. A nil error means
+// Amazon said it did so, which is taken to remove the device from the
+// player's Amazon account as well. Signing out a device that was signed out
+// already is answered the same.
+//
+// It does not renew s. An access token Amazon does not accept fails with an
+// error that is [ErrUnauthorized], and so does a sign-in without one, which
+// is not sent to Amazon: the device is then still registered, and renewing
+// the sign-in first is the thing to try.
+func (c *Client) SignOut(ctx context.Context, s SignIn) error {
+	const name = "sign out"
+	if s.AccessToken == "" {
+		return &notSentError{call: name, why: "the sign-in has no access token", kind: ErrUnauthorized}
+	}
+	r := request{
+		service:  ServiceSignIn,
+		call:     name,
+		url:      c.endpoints.SignIn + "/auth/deregister",
+		header:   http.Header{"Authorization": {"bearer " + s.AccessToken}},
+		body:     map[string]any{"requested_extensions": []string{"customer_info", "device_info"}},
+		refusals: map[string]Sentinel{"InvalidToken": ErrUnauthorized},
+	}
+	body, err := c.send(ctx, r)
+	if err != nil {
+		return err
+	}
+	var doc struct {
+		Response struct {
+			Success *struct{} `json:"success"`
+		} `json:"response"`
+	}
+	if err := decode(r, body, &doc); err != nil {
+		return err
+	}
+	if doc.Response.Success == nil {
+		return unreadable(r, errors.New("it does not say the device was removed"))
+	}
+	return nil
 }
