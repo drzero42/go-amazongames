@@ -22,7 +22,7 @@ func TestNewNeedsAnHTTPClient(t *testing.T) {
 
 func TestARateLimitIsWaitedOut(t *testing.T) {
 	answers := 0
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		answers++
 		if answers <= 2 {
 			w.Header().Set("Retry-After", "7")
@@ -50,7 +50,7 @@ func TestARateLimitIsWaitedOut(t *testing.T) {
 
 func TestARateLimitWithoutRetryAfterIsWaitedOutLongerEachTime(t *testing.T) {
 	answers := 0
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		answers++
 		if answers <= 3 {
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -69,7 +69,7 @@ func TestARateLimitWithoutRetryAfterIsWaitedOutLongerEachTime(t *testing.T) {
 }
 
 func TestARateLimitBeyondThePatienceFailsTheCall(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		w.Header().Set("Retry-After", "20")
 		w.WriteHeader(http.StatusTooManyRequests)
 	}, WithRateLimitPatience(30*time.Second))
@@ -93,7 +93,7 @@ func TestARateLimitBeyondThePatienceFailsTheCall(t *testing.T) {
 }
 
 func TestNoPatienceFailsARateLimitAtOnce(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		w.WriteHeader(http.StatusTooManyRequests)
 	}, WithRateLimitPatience(0))
 
@@ -110,7 +110,7 @@ func TestNoPatienceFailsARateLimitAtOnce(t *testing.T) {
 
 func TestACancelledContextEndsTheWaitForARateLimit(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		w.Header().Set("Retry-After", "7")
 		w.WriteHeader(http.StatusTooManyRequests)
 	})
@@ -132,9 +132,53 @@ func TestACancelledContextEndsTheWaitForARateLimit(t *testing.T) {
 	}
 }
 
+func TestAGivenUpRateLimitDoesNotHoldTheNextCallBack(t *testing.T) {
+	answers := 0
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
+		answers++
+		if answers == 1 {
+			w.Header().Set("Retry-After", "600")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		answer(w, http.StatusOK, renewed)
+	})
+
+	_, err := c.Renew(context.Background(), testSignIn())
+	checkKind(t, err, ErrRateLimited)
+	if _, err := c.Renew(context.Background(), testSignIn()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(f.waited()) != 0 {
+		t.Errorf("the client waited %v, want no waiting", f.waited())
+	}
+}
+
+func TestAnAnswerThatIsNoRefusalIsNotKept(t *testing.T) {
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusCreated, renewed) })
+
+	_, err := c.Renew(context.Background(), testSignIn())
+
+	checkKind(t, err, ErrUnexpectedAnswer)
+	if strings.Contains(err.Error(), "access-2") {
+		t.Errorf("the error holds the access token: %v", err)
+	}
+}
+
+func TestARefusalIsReadWhateverElseTheAnswerHolds(t *testing.T) {
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) {
+		answer(w, http.StatusBadRequest, `{"error":{"odd":true},"response":{"error":{"code":"InvalidValue","message":"m"}}}`)
+	})
+
+	_, err := c.Renew(context.Background(), testSignIn())
+
+	checkKind(t, err, ErrSignInAgain)
+}
+
 func TestOnlyARateLimitIsTriedAgain(t *testing.T) {
 	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable} {
-		c, f := newFake(t, func(w http.ResponseWriter, _ request) { w.WriteHeader(status) })
+		c, f := newFake(t, func(w http.ResponseWriter, _ received) { w.WriteHeader(status) })
 
 		_, err := c.Renew(context.Background(), testSignIn())
 
@@ -146,7 +190,7 @@ func TestOnlyARateLimitIsTriedAgain(t *testing.T) {
 }
 
 func TestAnUnexpectedAnswerSaysWhatAmazonSent(t *testing.T) {
-	c, _ := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) {
 		w.Header().Set("Content-Type", "text/html")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = w.Write([]byte("<html>" + strings.Repeat("x", 1000)))
@@ -170,7 +214,7 @@ func TestAnUnexpectedAnswerSaysWhatAmazonSent(t *testing.T) {
 }
 
 func TestARefusalSaysWhatAmazonSaid(t *testing.T) {
-	c, _ := newFake(t, func(w http.ResponseWriter, _ request) { answer(w, http.StatusBadRequest, refusedRefreshToken) })
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusBadRequest, refusedRefreshToken) })
 
 	_, err := c.Renew(context.Background(), testSignIn())
 
@@ -203,7 +247,7 @@ func TestAmazonOutOfReach(t *testing.T) {
 func TestACancelledContextIsNotAmazonOutOfReach(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) { answer(w, http.StatusOK, renewed) })
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusOK, renewed) })
 
 	_, err := c.Renew(ctx, testSignIn())
 
@@ -224,7 +268,7 @@ func TestRequestsArePaced(t *testing.T) {
 		{"as the caller chose", []Option{WithPace(ServiceSignIn, time.Second)}, []time.Duration{time.Second, time.Second}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, f := newFake(t, func(w http.ResponseWriter, _ request) { answer(w, http.StatusOK, renewed) }, tc.opts...)
+			c, f := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusOK, renewed) }, tc.opts...)
 
 			for range 3 {
 				if _, err := c.Renew(context.Background(), testSignIn()); err != nil {

@@ -16,6 +16,8 @@ func (s Sentinel) Error() string { return string(s) }
 
 // What can go wrong, as a caller needs to tell it apart.
 const (
+	// ErrNoCode: what the player pasted holds no authorization code.
+	ErrNoCode Sentinel = "amazongames: there is no authorization code in what was pasted"
 	// ErrCodeRefused: Amazon refused the authorization code. It was mistyped
 	// or has been used before, and Amazon answers the same for both. The
 	// player starts signing in again.
@@ -58,8 +60,8 @@ type Error struct {
 	Message string
 
 	// ContentType and Body describe an answer that was not a success: Body
-	// is the start of what Amazon sent. Both are empty for a success the
-	// client could not read, which may hold tokens.
+	// is the start of what Amazon sent with a status of 400 or more. It is
+	// empty for any other answer, which may hold tokens.
 	ContentType string
 	Body        string
 

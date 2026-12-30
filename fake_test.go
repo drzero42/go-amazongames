@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// request is one request the fake Amazon received.
-type request struct {
+// received is one request the fake Amazon received.
+type received struct {
 	Method string
 	Path   string
 	Header http.Header
@@ -21,7 +21,7 @@ type request struct {
 }
 
 // json reads the body as a JSON document.
-func (r request) json(t *testing.T) map[string]any {
+func (r received) json(t *testing.T) map[string]any {
 	t.Helper()
 	var doc map[string]any
 	if err := json.Unmarshal(r.Body, &doc); err != nil {
@@ -36,7 +36,7 @@ type fake struct {
 	srv *httptest.Server
 
 	mu       sync.Mutex
-	requests []request
+	requests []received
 	// waits are the pauses the client asked for instead of sleeping, and
 	// elapsed is their sum.
 	waits   []time.Duration
@@ -44,10 +44,10 @@ type fake struct {
 }
 
 // seen returns the requests received so far.
-func (f *fake) seen() []request {
+func (f *fake) seen() []received {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return append([]request(nil), f.requests...)
+	return append([]received(nil), f.requests...)
 }
 
 // waited returns the pauses the client has taken so far.
@@ -64,7 +64,7 @@ var testNow = time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 // talks to it without pausing: the pauses it would take are recorded. The
 // client's clock stands at testNow, and moves on only by what the client
 // waits.
-func newFake(t *testing.T, handle func(w http.ResponseWriter, r request), opts ...Option) (*Client, *fake) {
+func newFake(t *testing.T, handle func(w http.ResponseWriter, r received), opts ...Option) (*Client, *fake) {
 	t.Helper()
 	f := &fake{}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, hr *http.Request) {
@@ -72,7 +72,7 @@ func newFake(t *testing.T, handle func(w http.ResponseWriter, r request), opts .
 		if err != nil {
 			t.Errorf("reading the request: %v", err)
 		}
-		r := request{Method: hr.Method, Path: hr.URL.Path, Header: hr.Header, Body: body}
+		r := received{Method: hr.Method, Path: hr.URL.Path, Header: hr.Header, Body: body}
 		f.mu.Lock()
 		f.requests = append(f.requests, r)
 		f.mu.Unlock()
@@ -146,7 +146,7 @@ func checkKind(t *testing.T, err error, want Sentinel) {
 		t.Fatalf("there is no error, want one of kind %q", want)
 	}
 	for _, kind := range []Sentinel{
-		ErrCodeRefused, ErrSignInAgain, ErrUnauthorized, ErrRateLimited, ErrUnreachable, ErrUnexpectedAnswer,
+		ErrNoCode, ErrCodeRefused, ErrSignInAgain, ErrUnauthorized, ErrRateLimited, ErrUnreachable, ErrUnexpectedAnswer,
 	} {
 		if got := errors.Is(err, kind); got != (kind == want) {
 			t.Errorf("errors.Is(err, %q) = %v, want the kind to be %q; err = %v", kind, got, want, err)

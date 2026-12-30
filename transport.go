@@ -14,16 +14,16 @@ import (
 	"time"
 )
 
-// call is one request to Amazon. Every request the client makes is a POST of
-// a JSON document.
-type call struct {
+// request is one request to Amazon, made for a call. Every request the
+// client makes is a POST of a JSON document.
+type request struct {
 	service Service
-	// name says what is asked for, in words, for error messages.
-	name string
+	// call says what the caller asked for, in words, for error messages.
+	call string
 	url  string
 	// body is marshalled to the JSON document that is sent.
 	body any
-	// refusals are the codes of the 400s this call gives a meaning, and the
+	// refusals are the codes of the 400s the call gives a meaning, and the
 	// kind of error each one is.
 	refusals map[string]Sentinel
 }
@@ -40,16 +40,16 @@ const (
 // answers 429 it waits, for as long as a Retry-After header says or for a
 // time of its own, and tries again, for as long as the client's patience and
 // ctx allow. Nothing else is tried twice.
-func (c *Client) send(ctx context.Context, r call) ([]byte, error) {
+func (c *Client) send(ctx context.Context, r request) ([]byte, error) {
 	sent, err := json.Marshal(r.body)
 	if err != nil {
-		return nil, fmt.Errorf("amazongames: %s: %w", r.name, err)
+		return nil, fmt.Errorf("amazongames: %s: %w", r.call, err)
 	}
 	pace := c.pacers[r.service]
 	var waited time.Duration
 	for try := 0; ; try++ {
 		if err := c.sleep(ctx, pace.reserve(c.now())); err != nil {
-			return nil, fmt.Errorf("amazongames: %s: %w", r.name, err)
+			return nil, fmt.Errorf("amazongames: %s: %w", r.call, err)
 		}
 		status, header, body, err := c.roundTrip(ctx, r, sent)
 		if err != nil {
@@ -68,13 +68,13 @@ func (c *Client) send(ctx context.Context, r call) ([]byte, error) {
 		if wait <= 0 {
 			wait = min(firstBackoff<<min(try, 10), maxBackoff)
 		}
-		limit := &RateLimitError{Service: r.service, Call: r.name, Waited: waited, RetryAfter: said, Answer: answer}
-		// The service is held back for the client's other calls too, also
-		// when this one gives up.
-		pace.hold(c.now().Add(wait))
+		limit := &RateLimitError{Service: r.service, Call: r.call, Waited: waited, RetryAfter: said, Answer: answer}
 		if waited+wait > c.patience {
 			return nil, limit
 		}
+		// While this request waits, the service is held back for the
+		// client's other calls too.
+		pace.hold(c.now().Add(wait))
 		if err := c.sleep(ctx, wait); err != nil {
 			limit.Cause = err
 			return nil, limit
@@ -84,10 +84,10 @@ func (c *Client) send(ctx context.Context, r call) ([]byte, error) {
 }
 
 // roundTrip makes the request once.
-func (c *Client) roundTrip(ctx context.Context, r call, sent []byte) (int, http.Header, []byte, error) {
+func (c *Client) roundTrip(ctx context.Context, r request, sent []byte) (int, http.Header, []byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, r.url, bytes.NewReader(sent))
 	if err != nil {
-		return 0, nil, nil, fmt.Errorf("amazongames: %s: %w", r.name, err)
+		return 0, nil, nil, fmt.Errorf("amazongames: %s: %w", r.call, err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 
@@ -106,14 +106,14 @@ func (c *Client) roundTrip(ctx context.Context, r call, sent []byte) (int, http.
 }
 
 // transportError turns a failure to get an answer into what the caller sees.
-func transportError(ctx context.Context, r call, err error) error {
+func transportError(ctx context.Context, r request, err error) error {
 	if ue, ok := errors.AsType[*url.Error](err); ok {
 		err = ue.Err
 	}
 	if ctx.Err() != nil {
-		return fmt.Errorf("amazongames: %s: %w", r.name, ctx.Err())
+		return fmt.Errorf("amazongames: %s: %w", r.call, ctx.Err())
 	}
-	return &UnreachableError{Service: r.service, Call: r.name, Err: err}
+	return &UnreachableError{Service: r.service, Call: r.call, Err: err}
 }
 
 // bodyStart is how much of an answer that is not a success is kept in an
@@ -121,17 +121,19 @@ func transportError(ctx context.Context, r call, err error) error {
 const bodyStart = 300
 
 // answerError describes an answer that is not a success.
-func answerError(r call, status int, header http.Header, body []byte) *Error {
-	e := &Error{
-		Service: r.service, Call: r.name, Status: status,
-		ContentType: header.Get("Content-Type"),
-		Body:        string(body[:min(len(body), bodyStart)]),
+func answerError(r request, status int, header http.Header, body []byte) *Error {
+	e := &Error{Service: r.service, Call: r.call, Status: status, ContentType: header.Get("Content-Type")}
+	// Only a refusal or a failure is kept: any other answer may be a success
+	// the client does not know, which may hold tokens.
+	if status < http.StatusBadRequest {
+		return e
 	}
+	e.Body = string(body[:min(len(body), bodyStart)])
 	// The sign-in service's error document: registering and signing out say
 	// it under response.error, renewing at the top as well.
 	var doc struct {
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
+		Error            any `json:"error"`
+		ErrorDescription any `json:"error_description"`
 		Response         struct {
 			Error struct {
 				Code    string `json:"code"`
@@ -144,7 +146,8 @@ func answerError(r call, status int, header http.Header, body []byte) *Error {
 	}
 	e.Code, e.Message = doc.Response.Error.Code, doc.Response.Error.Message
 	if e.Code == "" {
-		e.Code, e.Message = doc.Error, doc.ErrorDescription
+		e.Code, _ = doc.Error.(string)
+		e.Message, _ = doc.ErrorDescription.(string)
 	}
 	if status == http.StatusBadRequest {
 		e.kind = r.refusals[e.Code]
@@ -170,7 +173,7 @@ func retryAfter(header http.Header, now time.Time) time.Duration {
 
 // decode reads a 200's body into v. What it could not read is not put in the
 // error: it may hold tokens.
-func decode(r call, body []byte, v any) error {
+func decode(r request, body []byte, v any) error {
 	if err := json.Unmarshal(body, v); err != nil {
 		if _, ok := errors.AsType[*json.SyntaxError](err); ok {
 			err = errors.New("it is not JSON")
@@ -181,8 +184,8 @@ func decode(r call, body []byte, v any) error {
 }
 
 // unreadable is a 200 the client could not read as what the call expects.
-func unreadable(r call, why error) *Error {
-	return &Error{Service: r.service, Call: r.name, Status: http.StatusOK, Err: why}
+func unreadable(r request, why error) *Error {
+	return &Error{Service: r.service, Call: r.call, Status: http.StatusOK, Err: why}
 }
 
 // seconds is a number of seconds as Amazon gives it: a number in one answer

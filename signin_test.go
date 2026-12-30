@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"reflect"
@@ -73,7 +74,7 @@ func testPending() PendingSignIn {
 }
 
 func TestStartingToSignInSendsNothingAndGivesTheAddress(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) { w.WriteHeader(http.StatusTeapot) })
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) { w.WriteHeader(http.StatusTeapot) })
 
 	pending, address := c.StartSignIn()
 
@@ -120,7 +121,7 @@ func TestStartingToSignInSendsNothingAndGivesTheAddress(t *testing.T) {
 }
 
 func TestStartingToSignInMakesUpNewValuesEachTime(t *testing.T) {
-	c, _ := newFake(t, func(http.ResponseWriter, request) {})
+	c, _ := newFake(t, func(http.ResponseWriter, received) {})
 
 	a, _ := c.StartSignIn()
 	b, _ := c.StartSignIn()
@@ -134,7 +135,7 @@ func TestStartingToSignInMakesUpNewValuesEachTime(t *testing.T) {
 }
 
 func TestAPendingSignInStoresAsJSON(t *testing.T) {
-	c, _ := newFake(t, func(http.ResponseWriter, request) {})
+	c, _ := newFake(t, func(http.ResponseWriter, received) {})
 	pending, _ := c.StartSignIn()
 
 	stored, err := json.Marshal(pending)
@@ -157,7 +158,10 @@ func TestAuthorizationCode(t *testing.T) {
 		{"the landing address", "https://www.amazon.com/?openid.assoc_handle=amzn_sonic_games_launcher&openid.oa2.authorization_code=ANcode-1&openid.mode=id_res", "ANcode-1"},
 		{"the landing address with space around it", "  https://www.amazon.com/?openid.oa2.authorization_code=ANcode-1\n", "ANcode-1"},
 		{"the query alone", "openid.mode=id_res&openid.oa2.authorization_code=ANcode-1", "ANcode-1"},
+		{"an address with something unreadable beside the code", "https://www.amazon.com/?x=%zz&a=1;b=2&openid.oa2.authorization_code=ANcode-1#top", "ANcode-1"},
+		{"an escaped code", "https://www.amazon.com/?openid.oa2.authorization_code=AN%2Fcode%3D1", "AN/code=1"},
 		{"a bare code", "ANcode-1", "ANcode-1"},
+		{"a bare code with an equals sign", "ANcode-1==", "ANcode-1=="},
 		{"a bare code with space around it", " ANcode-1\n", "ANcode-1"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -180,12 +184,15 @@ func TestAuthorizationCodeRefusesTextHoldingNoCode(t *testing.T) {
 		{"an address with an empty code", "https://www.amazon.com/?openid.oa2.authorization_code="},
 		{"the sign-in address itself", "https://www.amazon.com/ap/signin?openid.oa2.response_type=code"},
 		{"several words", "I could not sign in"},
+		{"an address whose code holds a line break", "https://www.amazon.com/?openid.oa2.authorization_code=AN%0Acode"},
+		{"an address whose code cannot be read", "https://www.amazon.com/?openid.oa2.authorization_code=AN%zz"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := AuthorizationCode(tc.pasted)
 			if err == nil {
 				t.Fatalf("read the code %q out of it", got)
 			}
+			checkKind(t, err, ErrNoCode)
 			if tc.pasted != "" && strings.TrimSpace(tc.pasted) != "" && strings.Contains(err.Error(), strings.TrimSpace(tc.pasted)) {
 				t.Errorf("the error repeats what was pasted: %v", err)
 			}
@@ -194,7 +201,7 @@ func TestAuthorizationCodeRefusesTextHoldingNoCode(t *testing.T) {
 }
 
 func TestSigningInRegistersTheDevice(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		answer(w, http.StatusOK, registered("Player's Amazon Games"))
 	})
 
@@ -256,7 +263,7 @@ func signInFields(s SignIn) map[string]any {
 }
 
 func TestSigningInSendsTheDeviceNameTheCallerChose(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		answer(w, http.StatusOK, registered("The living room"))
 	}, WithDeviceName("The living room"))
 
@@ -275,7 +282,7 @@ func TestSigningInSendsTheDeviceNameTheCallerChose(t *testing.T) {
 }
 
 func TestSigningInPresentsTheIdentityTheCallerChose(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		answer(w, http.StatusOK, registered("Player's Amazon Games"))
 	}, WithIdentity(Identity{DeviceType: "DEVICETYPE2", AppVersion: "2.0.0"}))
 
@@ -303,7 +310,7 @@ func TestSigningInPresentsTheIdentityTheCallerChose(t *testing.T) {
 }
 
 func TestSigningInWithACodeAmazonRefuses(t *testing.T) {
-	c, _ := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) {
 		answer(w, http.StatusBadRequest, refusedCode)
 	})
 
@@ -333,7 +340,7 @@ func TestSigningInFailsOnAnAnswerItCannotRead(t *testing.T) {
 		{"a failure at Amazon", http.StatusInternalServerError, "<InternalFailure/>"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := newFake(t, func(w http.ResponseWriter, _ request) { answer(w, tc.status, tc.body) })
+			c, _ := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, tc.status, tc.body) })
 
 			_, err := c.SignIn(context.Background(), testPending(), "ANcode-1")
 
@@ -343,7 +350,7 @@ func TestSigningInFailsOnAnAnswerItCannotRead(t *testing.T) {
 }
 
 func TestSigningInNeedsAPendingSignInAndACode(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) { answer(w, http.StatusOK, registered("x")) })
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusOK, registered("x")) })
 
 	if _, err := c.SignIn(context.Background(), PendingSignIn{}, "ANcode-1"); err == nil {
 		t.Error("signing in without a pending sign-in did not fail")
@@ -357,7 +364,7 @@ func TestSigningInNeedsAPendingSignInAndACode(t *testing.T) {
 }
 
 func TestRenewingGivesAWholeSignInBack(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 		answer(w, http.StatusOK, map[string]any{
 			"access_token": "Atna|access-2",
 			"expires_in":   3600,
@@ -365,7 +372,7 @@ func TestRenewingGivesAWholeSignInBack(t *testing.T) {
 			"response": map[string]any{
 				"token": "Atna|access-2", "token_expires_in": "3600", "token_type": "bearer_token",
 			},
-			"age_classification": map[string]any{"age_classification": "ADULT"},
+			"age_classification": map[string]any{"age_classification": "CHILD"},
 			"request_id":         "r-2",
 		})
 	})
@@ -380,6 +387,7 @@ func TestRenewingGivesAWholeSignInBack(t *testing.T) {
 	want := testSignIn()
 	want.AccessToken = "Atna|access-2"
 	want.ExpiresAt = testNow.Add(time.Hour)
+	want.AgeClassification = "CHILD"
 	if got != want {
 		t.Errorf("the renewed sign-in is\n%v\nwant\n%v", signInFields(got), signInFields(want))
 	}
@@ -404,7 +412,7 @@ func TestRenewingGivesAWholeSignInBack(t *testing.T) {
 }
 
 func TestRenewingWithARefreshTokenAmazonRefuses(t *testing.T) {
-	c, _ := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) {
 		answer(w, http.StatusBadRequest, refusedRefreshToken)
 	})
 
@@ -417,7 +425,7 @@ func TestRenewingWithARefreshTokenAmazonRefuses(t *testing.T) {
 }
 
 func TestRenewingASignInWithoutARefreshTokenIsNotSent(t *testing.T) {
-	c, f := newFake(t, func(w http.ResponseWriter, _ request) { w.WriteHeader(http.StatusTeapot) })
+	c, f := newFake(t, func(w http.ResponseWriter, _ received) { w.WriteHeader(http.StatusTeapot) })
 
 	_, err := c.Renew(context.Background(), SignIn{})
 
@@ -439,7 +447,7 @@ func TestRenewingFailsOnAnAnswerItCannotRead(t *testing.T) {
 		{"a refusal of another kind", http.StatusBadRequest, `{"error":"MissingValue","error_description":"m"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, _ := newFake(t, func(w http.ResponseWriter, _ request) { answer(w, tc.status, tc.body) })
+			c, _ := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, tc.status, tc.body) })
 
 			_, err := c.Renew(context.Background(), testSignIn())
 
@@ -464,7 +472,7 @@ func TestFreshRenewsOnlyASignInAboutToRunOut(t *testing.T) {
 		{"within a margin the caller chose", 20 * time.Minute, []Option{WithFreshMargin(30 * time.Minute)}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c, f := newFake(t, func(w http.ResponseWriter, _ request) {
+			c, f := newFake(t, func(w http.ResponseWriter, _ received) {
 				answer(w, http.StatusOK, `{"access_token":"Atna|access-2","expires_in":3600}`)
 			}, tc.opts...)
 			s := testSignIn()
@@ -493,7 +501,7 @@ func TestFreshRenewsOnlyASignInAboutToRunOut(t *testing.T) {
 }
 
 func TestFreshReturnsTheSignInItWasGivenWhenRenewingFails(t *testing.T) {
-	c, _ := newFake(t, func(w http.ResponseWriter, _ request) {
+	c, _ := newFake(t, func(w http.ResponseWriter, _ received) {
 		answer(w, http.StatusBadRequest, refusedRefreshToken)
 	})
 	s := testSignIn()
@@ -531,7 +539,7 @@ func TestPrintingShowsNoSecret(t *testing.T) {
 		SignIn  SignIn
 		Pending *PendingSignIn
 	}{s, &p}
-	for _, verb := range []string{"%v", "%+v", "%#v", "%s"} {
+	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d", "%x"} {
 		for name, v := range map[string]any{
 			"a sign-in": s, "a pointer to a sign-in": &s,
 			"a pending sign-in": p, "a pointer to a pending sign-in": &p,
@@ -544,6 +552,16 @@ func TestPrintingShowsNoSecret(t *testing.T) {
 				}
 			}
 		}
+	}
+	var logged strings.Builder
+	slog.New(slog.NewJSONHandler(&logged, nil)).Info("signed in", "signIn", s, "pending", p)
+	for _, secret := range secrets {
+		if strings.Contains(logged.String(), secret) {
+			t.Errorf("logging shows %q: %s", secret, logged.String())
+		}
+	}
+	if printed := fmt.Sprintf("%#v", s); !strings.HasPrefix(printed, "amazongames.SignIn{") {
+		t.Errorf("%%#v does not name the type: %s", printed)
 	}
 	if printed := fmt.Sprint(s); !strings.Contains(printed, "Player One") {
 		t.Errorf("a printed sign-in does not say whose it is: %s", printed)

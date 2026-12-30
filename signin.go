@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/url"
 	"strings"
 	"time"
@@ -38,8 +40,25 @@ func (p PendingSignIn) String() string {
 	return "pending sign-in"
 }
 
-// GoString is [PendingSignIn.String]: %#v does not print the values either.
-func (p PendingSignIn) GoString() string { return "amazongames.PendingSignIn{" + p.String() + "}" }
+// Format prints [PendingSignIn.String] whatever the verb, so that no way of
+// formatting a pending sign-in prints its values.
+func (p PendingSignIn) Format(f fmt.State, verb rune) {
+	formatSecret(f, verb, "PendingSignIn", p.String())
+}
+
+// LogValue is [PendingSignIn.String]: logging one with [log/slog] does not
+// print its values.
+func (p PendingSignIn) LogValue() slog.Value { return slog.StringValue(p.String()) }
+
+// formatSecret prints the description of a secret in place of the secret:
+// as it is, or for %#v inside the name of its type.
+func formatSecret(f fmt.State, verb rune, typeName, description string) {
+	if verb == 'v' && f.Flag('#') {
+		description = "amazongames." + typeName + "{" + description + "}"
+	}
+	// What cannot be written to f has nowhere else to go.
+	_, _ = io.WriteString(f, description) //nolint:errcheck
+}
 
 // SignIn is a player's sign-in: what Amazon answered when the device was
 // registered, with the access token of the latest renewal. It is a secret:
@@ -90,8 +109,14 @@ func (s SignIn) String() string {
 	return fmt.Sprintf("sign-in of %s on %q, access until %s", s.Name, s.DeviceName, s.ExpiresAt.Format(time.RFC3339))
 }
 
-// GoString is [SignIn.String]: %#v does not print the secrets either.
-func (s SignIn) GoString() string { return "amazongames.SignIn{" + s.String() + "}" }
+// Format prints [SignIn.String] whatever the verb, so that no way of
+// formatting a sign-in prints its secrets. They do print when the sign-in is
+// in an unexported field of a struct that is printed: fmt cannot ask it then.
+func (s SignIn) Format(f fmt.State, verb rune) { formatSecret(f, verb, "SignIn", s.String()) }
+
+// LogValue is [SignIn.String]: logging a sign-in with [log/slog] does not
+// print its secrets.
+func (s SignIn) LogValue() slog.Value { return slog.StringValue(s.String()) }
 
 // StartSignIn starts signing a player in. It sends nothing to Amazon: it
 // makes up the values of a new device and returns them with the address the
@@ -137,30 +162,29 @@ const signInPage = "amzn_sonic_games_launcher"
 // codeParameter is where the landing address holds the authorization code.
 const codeParameter = "openid.oa2.authorization_code"
 
-// errNoCode says nothing of what was pasted: it may hold a code.
-var errNoCode = errors.New("amazongames: there is no authorization code in what was pasted")
-
 // AuthorizationCode reads the authorization code out of what a player
 // pasted after signing in: the address the browser landed on, or the code
-// alone. It fails for text that holds neither.
+// alone. For text that holds neither it fails with [ErrNoCode], which says
+// nothing of what was pasted.
 func AuthorizationCode(pasted string) (string, error) {
-	text := strings.TrimSpace(pasted)
-	if strings.Contains(text, "://") || strings.ContainsAny(text, "?&=") {
-		query := text
-		if _, after, found := strings.Cut(text, "?"); found {
-			query = after
+	code := strings.TrimSpace(pasted)
+	if _, after, found := strings.Cut(code, codeParameter+"="); found {
+		// The parameter is read on its own, so that nothing else in the
+		// address can keep the code from being found.
+		value, _, _ := strings.Cut(after, "&")
+		value, _, _ = strings.Cut(value, "#")
+		unescaped, err := url.QueryUnescape(value)
+		if err != nil {
+			return "", ErrNoCode
 		}
-		query, _, _ = strings.Cut(query, "#")
-		values, err := url.ParseQuery(query)
-		if err != nil || values.Get(codeParameter) == "" {
-			return "", errNoCode
-		}
-		return values.Get(codeParameter), nil
+		code = unescaped
+	} else if strings.Contains(code, "://") || strings.ContainsAny(code, "?&") {
+		return "", ErrNoCode
 	}
-	if text == "" || strings.ContainsFunc(text, unicode.IsSpace) {
-		return "", errNoCode
+	if code == "" || strings.ContainsFunc(code, unicode.IsSpace) {
+		return "", ErrNoCode
 	}
-	return text, nil
+	return code, nil
 }
 
 // SignIn finishes signing in: it registers the pending sign-in's device on
@@ -179,9 +203,9 @@ func (c *Client) SignIn(ctx context.Context, pending PendingSignIn, code string)
 	if code == "" {
 		return SignIn{}, &notSentError{call: name, why: "there is no authorization code", kind: ErrCodeRefused}
 	}
-	r := call{
+	r := request{
 		service: ServiceSignIn,
-		name:    name,
+		call:    name,
 		url:     c.endpoints.SignIn + "/auth/register",
 		body: map[string]any{
 			"auth_data": map[string]any{
@@ -279,7 +303,7 @@ func (c *Client) SignIn(ctx context.Context, pending PendingSignIn, code string)
 
 // expiry returns when an access token Amazon just gave runs out, or fails
 // when the answer has no access token or does not say how long it lives.
-func (c *Client) expiry(r call, accessToken string, expiresIn *seconds) (time.Time, error) {
+func (c *Client) expiry(r request, accessToken string, expiresIn *seconds) (time.Time, error) {
 	if accessToken == "" {
 		return time.Time{}, unreadable(r, errors.New("it has no access token"))
 	}
@@ -291,7 +315,8 @@ func (c *Client) expiry(r call, accessToken string, expiresIn *seconds) (time.Ti
 
 // Renew exchanges a sign-in's refresh token for a new access token and
 // returns the sign-in with it, whole: store it before using it. Amazon gives
-// no new refresh token, so the returned sign-in keeps the one it had.
+// no new refresh token, so the returned sign-in keeps the one it had, as it
+// keeps everything else but the age classification, which Amazon says again.
 //
 // A refresh token Amazon no longer accepts, such as that of a device that
 // was signed out, fails with an error that is [ErrSignInAgain], and so does
@@ -301,9 +326,9 @@ func (c *Client) Renew(ctx context.Context, s SignIn) (SignIn, error) {
 	if s.RefreshToken == "" {
 		return SignIn{}, &notSentError{call: name, why: "the sign-in has no refresh token", kind: ErrSignInAgain}
 	}
-	r := call{
+	r := request{
 		service: ServiceSignIn,
-		name:    name,
+		call:    name,
 		url:     c.endpoints.SignIn + "/auth/token",
 		body: map[string]any{
 			"source_token":         s.RefreshToken,
@@ -319,8 +344,11 @@ func (c *Client) Renew(ctx context.Context, s SignIn) (SignIn, error) {
 		return SignIn{}, err
 	}
 	var doc struct {
-		AccessToken string   `json:"access_token"`
-		ExpiresIn   *seconds `json:"expires_in"`
+		AccessToken       string   `json:"access_token"`
+		ExpiresIn         *seconds `json:"expires_in"`
+		AgeClassification struct {
+			AgeClassification string `json:"age_classification"`
+		} `json:"age_classification"`
 	}
 	if err := decode(r, body, &doc); err != nil {
 		return SignIn{}, err
@@ -331,6 +359,9 @@ func (c *Client) Renew(ctx context.Context, s SignIn) (SignIn, error) {
 	}
 	s.AccessToken = doc.AccessToken
 	s.ExpiresAt = expiresAt
+	if said := doc.AgeClassification.AgeClassification; said != "" {
+		s.AgeClassification = said
+	}
 	return s, nil
 }
 

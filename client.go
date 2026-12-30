@@ -64,7 +64,8 @@ func DefaultEndpoints() Endpoints {
 	}
 }
 
-// The defaults a Client is made with.
+// The defaults a Client is made with. Nothing is known about how fast
+// Amazon may be called, so the pace and the patience are the client's own.
 const (
 	defaultPace        = 150 * time.Millisecond
 	defaultPatience    = 2 * time.Minute
