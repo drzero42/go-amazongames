@@ -21,11 +21,16 @@ type request struct {
 	// call says what the caller asked for, in words, for error messages.
 	call string
 	url  string
+	// header is what the request is sent with besides its Content-Type.
+	header http.Header
 	// body is marshalled to the JSON document that is sent.
 	body any
 	// refusals are the codes of the 400s the call gives a meaning, and the
 	// kind of error each one is.
 	refusals map[string]Sentinel
+	// statuses are the statuses the call gives a meaning, whatever the
+	// answer holds.
+	statuses map[int]Sentinel
 }
 
 // The waits between tries when Amazon limits the requests and does not say
@@ -89,6 +94,9 @@ func (c *Client) roundTrip(ctx context.Context, r request, sent []byte) (int, ht
 	if err != nil {
 		return 0, nil, nil, fmt.Errorf("amazongames: %s: %w", r.call, err)
 	}
+	for name, values := range r.header {
+		req.Header[name] = values
+	}
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := c.http.Do(req)
@@ -122,7 +130,10 @@ const bodyStart = 300
 
 // answerError describes an answer that is not a success.
 func answerError(r request, status int, header http.Header, body []byte) *Error {
-	e := &Error{Service: r.service, Call: r.call, Status: status, ContentType: header.Get("Content-Type")}
+	e := &Error{
+		Service: r.service, Call: r.call, Status: status, ContentType: header.Get("Content-Type"),
+		kind: r.statuses[status],
+	}
 	// Only a refusal or a failure is kept: any other answer may be a success
 	// the client does not know, which may hold tokens.
 	if status < http.StatusBadRequest {
@@ -130,10 +141,12 @@ func answerError(r request, status int, header http.Header, body []byte) *Error 
 	}
 	e.Body = string(body[:min(len(body), bodyStart)])
 	// The sign-in service's error document: registering and signing out say
-	// it under response.error, renewing at the top as well.
+	// it under response.error, renewing at the top as well. The library
+	// service names its refusal in __type.
 	var doc struct {
-		Error            any `json:"error"`
-		ErrorDescription any `json:"error_description"`
+		Type             string `json:"__type"`
+		Error            any    `json:"error"`
+		ErrorDescription any    `json:"error_description"`
 		Response         struct {
 			Error struct {
 				Code    string `json:"code"`
@@ -149,7 +162,10 @@ func answerError(r request, status int, header http.Header, body []byte) *Error 
 		e.Code, _ = doc.Error.(string)
 		e.Message, _ = doc.ErrorDescription.(string)
 	}
-	if status == http.StatusBadRequest {
+	if e.Code == "" {
+		e.Code = doc.Type
+	}
+	if status == http.StatusBadRequest && e.kind == "" {
 		e.kind = r.refusals[e.Code]
 	}
 	return e

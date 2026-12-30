@@ -21,5 +21,12 @@
 // call renews it but [Client.Renew] and [Client.Fresh], which return the
 // sign-in to store in its place.
 //
+// The library is every entitlement of the account, or an error: never part
+// of one.
+//
+//	signIn, renewed, err := client.Fresh(ctx, signIn)
+//	// Store signIn when renewed is true.
+//	library, err := client.Library(ctx, signIn)
+//
 // What goes wrong is told apart with [errors.Is]: see the Err constants.
 package amazongames

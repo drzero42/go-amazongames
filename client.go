@@ -17,6 +17,8 @@ const (
 	// ServiceSignIn registers a device, renews its sign-in and deregisters
 	// it.
 	ServiceSignIn Service = "sign-in"
+	// ServiceLibrary tells what an account owns.
+	ServiceLibrary Service = "library"
 )
 
 // Identity is what the client presents itself as. Amazon's services answer
@@ -30,6 +32,12 @@ type Identity struct {
 	AppVersion  string
 	DeviceModel string
 	OSVersion   string
+	// LibraryUserAgent is the user-agent sent to the library service. The
+	// sign-in service is sent none of the client's own.
+	LibraryUserAgent string
+	// KeyID is the key id the library service is asked with. Amazon refuses
+	// one it does not know.
+	KeyID string
 }
 
 // AppIdentity returns the identity of the Amazon Games app for Windows,
@@ -42,6 +50,9 @@ func AppIdentity() Identity {
 		AppVersion:  "1.0.0",
 		DeviceModel: "Windows",
 		OSVersion:   "10.0.19044.0",
+
+		LibraryUserAgent: "com.amazon.agslauncher.win/3.0.9202.1",
+		KeyID:            "d5dc8b8b-86c8-4fc4-ae93-18c0def5314d",
 	}
 }
 
@@ -50,6 +61,8 @@ func AppIdentity() Identity {
 type Endpoints struct {
 	// SignIn is the service that registers, renews and deregisters.
 	SignIn string
+	// Library is the service that tells what an account owns.
+	Library string
 	// Web is Amazon's website, where the player signs in with a browser.
 	// Amazon has the sign-in page on amazon.com only.
 	Web string
@@ -59,8 +72,9 @@ type Endpoints struct {
 // [WithEndpoints] says otherwise.
 func DefaultEndpoints() Endpoints {
 	return Endpoints{
-		SignIn: "https://api.amazon.com",
-		Web:    "https://www.amazon.com",
+		SignIn:  "https://api.amazon.com",
+		Library: "https://gaming.amazon.com",
+		Web:     "https://www.amazon.com",
 	}
 }
 
@@ -102,6 +116,8 @@ func WithIdentity(id Identity) Option {
 		keep(&c.identity.AppVersion, id.AppVersion)
 		keep(&c.identity.DeviceModel, id.DeviceModel)
 		keep(&c.identity.OSVersion, id.OSVersion)
+		keep(&c.identity.LibraryUserAgent, id.LibraryUserAgent)
+		keep(&c.identity.KeyID, id.KeyID)
 	}
 }
 
@@ -110,6 +126,7 @@ func WithIdentity(id Identity) Option {
 func WithEndpoints(e Endpoints) Option {
 	return func(c *Client) {
 		keep(&c.endpoints.SignIn, e.SignIn)
+		keep(&c.endpoints.Library, e.Library)
 		keep(&c.endpoints.Web, e.Web)
 	}
 }
@@ -133,7 +150,7 @@ func WithDeviceName(name string) Option {
 }
 
 // WithPace sets the shortest time between the starts of two requests to one
-// service. The default is one request every 150 milliseconds. Zero means no
+// service. The default is one request every 150 milliseconds to each. Zero means no
 // pause.
 func WithPace(s Service, interval time.Duration) Option {
 	return func(c *Client) {
@@ -180,7 +197,8 @@ func New(httpClient *http.Client, opts ...Option) (*Client, error) {
 		patience:    defaultPatience,
 		freshMargin: defaultFreshMargin,
 		pacers: map[Service]*pacer{
-			ServiceSignIn: {interval: defaultPace},
+			ServiceSignIn:  {interval: defaultPace},
+			ServiceLibrary: {interval: defaultPace},
 		},
 		now:   time.Now,
 		sleep: sleep,

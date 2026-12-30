@@ -34,6 +34,9 @@ func (r received) json(t *testing.T) map[string]any {
 // docs/amazon-games-services.md says Amazon does.
 type fake struct {
 	srv *httptest.Server
+	// handle answers a request. A test that needs the fake to answer may
+	// set it after newFake.
+	handle func(w http.ResponseWriter, r received)
 
 	mu       sync.Mutex
 	requests []received
@@ -66,7 +69,7 @@ var testNow = time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
 // waits.
 func newFake(t *testing.T, handle func(w http.ResponseWriter, r received), opts ...Option) (*Client, *fake) {
 	t.Helper()
-	f := &fake{}
+	f := &fake{handle: handle}
 	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, hr *http.Request) {
 		body, err := io.ReadAll(hr.Body)
 		if err != nil {
@@ -76,13 +79,14 @@ func newFake(t *testing.T, handle func(w http.ResponseWriter, r received), opts 
 		f.mu.Lock()
 		f.requests = append(f.requests, r)
 		f.mu.Unlock()
-		handle(w, r)
+		f.handle(w, r)
 	}))
 	t.Cleanup(f.srv.Close)
 
 	all := []Option{
-		WithEndpoints(Endpoints{SignIn: f.srv.URL}),
+		WithEndpoints(Endpoints{SignIn: f.srv.URL, Library: f.srv.URL}),
 		WithPace(ServiceSignIn, 0),
+		WithPace(ServiceLibrary, 0),
 	}
 	c, err := New(f.srv.Client(), append(all, opts...)...)
 	if err != nil {
