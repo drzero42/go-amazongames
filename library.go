@@ -8,12 +8,16 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // Entitlement is Amazon's record of one thing the account owns. The fields
 // are those the client knows of; Raw is the whole record.
 type Entitlement struct {
-	ID      string
+	ID string
+	// State is "LIVE" on every entitlement Amazon has been seen to send. What
+	// else it can be, and what that would mean, is not known.
+	State   string
 	Product Product
 	// Raw is the record as Amazon sent it, for what the fields above leave
 	// out. An Entitlement marshals to that record, which encoding/json
@@ -32,7 +36,7 @@ type Product struct {
 // MarshalJSON gives Amazon's record back as it was sent.
 func (e Entitlement) MarshalJSON() ([]byte, error) {
 	if len(e.Raw) == 0 {
-		return json.Marshal(entitlementFields{ID: e.ID, Product: e.Product})
+		return json.Marshal(entitlementFields{ID: e.ID, State: e.State, Product: e.Product})
 	}
 	return e.Raw, nil
 }
@@ -43,13 +47,14 @@ func (e *Entitlement) UnmarshalJSON(record []byte) error {
 	if err := json.Unmarshal(record, &fields); err != nil {
 		return err
 	}
-	*e = Entitlement{ID: fields.ID, Product: fields.Product, Raw: append(json.RawMessage(nil), record...)}
+	*e = Entitlement{ID: fields.ID, State: fields.State, Product: fields.Product, Raw: append(json.RawMessage(nil), record...)}
 	return nil
 }
 
 // entitlementFields is what the client reads out of an entitlement's record.
 type entitlementFields struct {
 	ID      string  `json:"id"`
+	State   string  `json:"state,omitempty"`
 	Product Product `json:"product"`
 }
 
@@ -68,7 +73,38 @@ const pageSize = 50
 // anything but a page of a library fails the call with an error that is
 // [ErrUnexpectedAnswer].
 func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
-	const name = "read the library"
+	return c.entitlements(ctx, "read the library", s, nil)
+}
+
+// ChangedSince returns the entitlements of the account s is signed in to
+// that Amazon lists as changed since a date, in the order Amazon gives them.
+// Amazon is asked with the date in whole seconds. Like [Client.Library] it
+// asks for page after page, and returns every page or an error, never part
+// of an answer. When nothing changed, what it returns is empty.
+//
+// What it returns is not a library. Whether Amazon lists what the account no
+// longer owns is not known, and no entitlement has been seen with another
+// State than "LIVE": a caller that removes what is gone must still read the
+// whole library. Amazon names no date to ask with next. The caller keeps
+// one, from before the call it made.
+//
+// A date that is not after the start of 1970 is not sent to Amazon, which
+// answers one with the whole library: a time.Time that was never set is such
+// a date. A sign-in is refused and an answer is read as [Client.Library]
+// does.
+func (c *Client) ChangedSince(ctx context.Context, s SignIn, since time.Time) ([]Entitlement, error) {
+	const name = "read what changed in the library"
+	seconds := since.Unix()
+	if seconds <= 0 {
+		return nil, &notSentError{call: name, why: "the date is not after the start of 1970"}
+	}
+	return c.entitlements(ctx, name, s, &seconds)
+}
+
+// entitlements asks the library service for every page of an answer: of the
+// library when syncPoint is nil, and otherwise of what changed since that
+// many seconds after the start of 1970.
+func (c *Client) entitlements(ctx context.Context, name string, s SignIn, syncPoint *int64) ([]Entitlement, error) {
 	switch {
 	case s.AccessToken == "":
 		return nil, &notSentError{call: name, why: "the sign-in has no access token", kind: ErrUnauthorized}
@@ -79,7 +115,7 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 	}
 	hardwareHash := sha256.Sum256([]byte(s.DeviceSerial))
 
-	library := []Entitlement{}
+	all := []Entitlement{}
 	var nextToken *string
 	asked := map[string]bool{}
 	for {
@@ -96,7 +132,7 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 			body: map[string]any{
 				"Operation":       "GetEntitlements",
 				"clientId":        "Sonic",
-				"syncPoint":       nil,
+				"syncPoint":       syncPoint,
 				"nextToken":       nextToken,
 				"maxResults":      pageSize,
 				"productIdFilter": nil,
@@ -113,7 +149,7 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 			return nil, err
 		}
 		// A list that is not there is told from one that is empty: only the
-		// second is an account that owns nothing.
+		// second is an answer with nothing in it.
 		var page struct {
 			Entitlements *[]Entitlement `json:"entitlements"`
 			NextToken    *string        `json:"nextToken"`
@@ -129,14 +165,14 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 				return nil, unreadable(r, errors.New("it has an entitlement without an id or without a product id"))
 			}
 		}
-		library = append(library, *page.Entitlements...)
+		all = append(all, *page.Entitlements...)
 
 		// Only an answer without a next token is the last page. Amazon has
 		// not been seen to send a token that is empty, or one that was asked
-		// with before: neither is taken for the end of a library or followed
+		// with before: neither is taken for the end of an answer or followed
 		// for ever.
 		if page.NextToken == nil {
-			return library, nil
+			return all, nil
 		}
 		if *page.NextToken == "" || asked[*page.NextToken] {
 			return nil, unreadable(r, errors.New("it names no further page that was not asked for already"))

@@ -10,7 +10,8 @@ services it talks to are not a public API: Amazon can change them without notice
 
 Early. `docs/amazon-games-services.md` describes how the services work, checked against
 Amazon with an account that owns nothing and with a library of 261 games, and the client is
-written from it. It signs in, renews a sign-in, reads the library and signs out.
+written from it. It signs in, renews a sign-in, reads the library, reads what
+changed in it since a date and signs out.
 
 Until a `v1`, any release may change the interface.
 

@@ -28,6 +28,9 @@
 //	// Store signIn when renewed is true.
 //	library, err := client.Library(ctx, signIn)
 //
+// [Client.ChangedSince] returns only the entitlements Amazon lists as changed
+// since a date. It is not known to tell what the account no longer owns.
+//
 // [Client.SignOut] deregisters the device, which ends the sign-in.
 //
 // What goes wrong is told apart with [errors.Is]: see the Err constants.
