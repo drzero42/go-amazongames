@@ -2,6 +2,18 @@
 
 ## 0.2.1 (2026-12-31)
 
+### Summary
+
+A library with games in it has now been read with the client: 261 of them, across six pages. The client read it correctly, so this release changes no call. Thanks to @Ashkaan, who ran `librarycheck` against his account and posted the report.
+
+`docs/amazon-games-services.md` now says what that run showed, and `librarycheck` no longer prints the host of every address it finds.
+
+* The description lists every field of an entitlement and its product, and marks paging as seen: a page names the next one, and the last one names none.
+* A product's id is `amzn1.adg.product.<uuid>` for most products and a bare uuid for some. The client takes both, as it did.
+* A `syncPoint` counts seconds, and a number too large gets the whole library. The client does not offer a call for it yet.
+* Amazon does not check the `hardwareHash`, also not for an account that owns games.
+* `librarycheck` prints an address's host only when a field has few hosts. A field such as a game's own website otherwise said which games the account owns.
+
 ## What's Changed
 * fix: print a website's host only when a field has few of them by @drzero42 in https://github.com/drzero42/go-amazongames/pull/19
 
