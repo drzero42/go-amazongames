@@ -23,7 +23,8 @@ type Entitlement struct {
 
 // Product is what an entitlement is for.
 type Product struct {
-	// ID is of the shape amzn1.adg.product.<uuid>.
+	// ID is of the shape amzn1.adg.product.<uuid> for most products and a
+	// bare uuid for some.
 	ID    string `json:"id"`
 	Title string `json:"title"`
 }
@@ -130,9 +131,10 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 		}
 		library = append(library, *page.Entitlements...)
 
-		// Only an answer without a next token is the last page. Paging has
-		// not been seen, so a token that is empty, or that was asked with
-		// before, is not taken for the end of a library or followed for ever.
+		// Only an answer without a next token is the last page. Amazon has
+		// not been seen to send a token that is empty, or one that was asked
+		// with before: neither is taken for the end of a library or followed
+		// for ever.
 		if page.NextToken == nil {
 			return library, nil
 		}

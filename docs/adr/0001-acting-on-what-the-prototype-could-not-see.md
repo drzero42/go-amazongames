@@ -28,6 +28,10 @@ one fails a call instead of returning a wrong library:
 Each statement is validated, corrected if needed and marked as soon as an account makes that
 possible.
 
+On 2026-12-31 an account that owns 261 things made that possible for the entitlements and the
+paging (issue #16). Amazon did as the client expected, and the checks stay as they are. A
+failed page, an access token that has run out and a rate limit have still not been seen.
+
 ## Considered options
 
 - **Waiting for an account that owns enough.** Rejected: owning enough to page means buying

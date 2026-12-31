@@ -9,8 +9,8 @@ services it talks to are not a public API: Amazon can change them without notice
 ## Status
 
 Early. `docs/amazon-games-services.md` describes how the services work, checked against
-Amazon as far as an account that owns nothing allows, and the client is written from it. It
-signs in, renews a sign-in, reads the library and signs out.
+Amazon with an account that owns nothing and with a library of 261 games, and the client is
+written from it. It signs in, renews a sign-in, reads the library and signs out.
 
 Until a `v1`, any release may change the interface.
 
@@ -26,8 +26,8 @@ decides what to store and where.
 
 ## Checking it against your own account
 
-The client has only been tried with an account that owns nothing. `librarycheck` is a small
-program that shows how Amazon answers an account that owns games:
+The client has been tried with an account that owns nothing and with one library of 261
+games. `librarycheck` is a small program that shows how Amazon answers your account:
 
     go run github.com/drzero42/go-amazongames/cmd/librarycheck@latest
 

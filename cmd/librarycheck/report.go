@@ -26,6 +26,8 @@ import (
 //     true, false, null or a small number that names nothing of the account
 //     (report.printable). Anything else is printed as what it looks like,
 //     such as "a date and time" or "text of 4 to 57 characters" (looksLike).
+//     An address is printed with its host only when the field's addresses
+//     have few hosts between them (foldHosts).
 //   - A token of a further page is never kept, and no error text of Amazon's
 //     is printed, only its kind, status and code (errorKind).
 
@@ -266,7 +268,7 @@ func looksLike(v value) (kind string, length int) {
 	}
 	if address, err := url.Parse(text); err == nil && (address.Scheme == "http" || address.Scheme == "https") {
 		if host := strings.ToLower(address.Hostname()); hostName.MatchString(host) {
-			return "an address at " + host, 0
+			return atHost + host, 0
 		}
 		return "an address", 0
 	}
@@ -451,6 +453,7 @@ func (r *report) values(st *fieldStats) string {
 		longest = max(longest, length)
 		plain += n
 	}
+	foldHosts(counts)
 	if plain > 0 {
 		lengths := fmt.Sprintf("text of %d to %d characters", shortest, longest)
 		if shortest == longest {
@@ -475,6 +478,31 @@ func (r *report) values(st *fieldStats) string {
 		return strings.Join(shown, ", ")
 	}
 	return fmt.Sprintf("%d different values, which look like: %s", len(st.values), strings.Join(shown, ", "))
+}
+
+// atHost is how looksLike names an address by its host.
+const atHost = "an address at "
+
+// foldHosts drops the hosts from a field's addresses unless they are few
+// and each is common. A field whose every address has a host of its own, such
+// as a game's website, would otherwise say which games the account owns.
+func foldHosts(counts map[string]int) {
+	hosts, addresses := 0, 0
+	for kind, n := range counts {
+		if strings.HasPrefix(kind, atHost) {
+			hosts++
+			addresses += n
+		}
+	}
+	if hosts <= maxValues && addresses >= minPerValue*hosts {
+		return
+	}
+	for kind, n := range counts {
+		if strings.HasPrefix(kind, atHost) {
+			delete(counts, kind)
+			counts["an address"] += n
+		}
+	}
 }
 
 // since reports on one "what changed since" question. owned are the
