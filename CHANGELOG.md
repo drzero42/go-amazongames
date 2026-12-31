@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 (2026-12-31)
+
+## What's Changed
+* fix: print a website's host only when a field has few of them by @drzero42 in https://github.com/drzero42/go-amazongames/pull/19
+
+
+**Full Changelog**: https://github.com/drzero42/go-amazongames/compare/v0.2.0...v0.2.1
+
 ## 0.2.0 (2026-12-30)
 
 ### Summary
