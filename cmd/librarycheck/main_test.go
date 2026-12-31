@@ -21,7 +21,7 @@ const pasted = "https://www.amazon.com/?openid.oa2.authorization_code=CODE-1&ope
 
 // private is what the fake Amazon sends that a report must never hold.
 var private = []string{
-	"Hidden Title", "Rare Bundle", "amzn1.account", "product.0", "entid-", "2024-01", "Atna|", "Atnr|", "Player", "token-page",
+	"Hidden Title", "Rare Bundle", "-site.example", "amzn1.account", "product.0", "entid-", "2024-01", "Atna|", "Atnr|", "Player", "token-page",
 	"0123456789abcdef", "CODE-1",
 }
 
@@ -57,6 +57,8 @@ func entitlement(i int) map[string]any {
 		"id":        fmt.Sprintf("entid-%d", i),
 		"acquired":  fmt.Sprintf("2024-01-%02dT10:00:%02dZ", 1+i%28, i%60),
 		"ownerName": "Player One",
+		"site":      fmt.Sprintf("https://www.game-%d-site.example/play", i),
+		"icon":      fmt.Sprintf("https://m.media-amazon.com/images/%d.jpg", i),
 		"product": map[string]any{
 			"id":          fmt.Sprintf("amzn1.adg.product.%08d-aaaa", i),
 			"title":       fmt.Sprintf("Hidden Title %d", i),
@@ -196,6 +198,9 @@ func TestReportDescribesTheLibraryWithoutWhatItHolds(t *testing.T) {
 		"product.id: in 55 of 55; text; 55 different values, which look like: an id that starts amzn1.adg.product. x55",
 		"acquired: in 55 of 55; text; 55 different values, which look like: a date and time x55",
 		"The names of the HTTP headers of those answers: Content-Length, Content-Type, Date",
+		// Every address has a host of its own, which would name the game.
+		"site: in 55 of 55; text; 55 different values, which look like: an address x55",
+		"icon: in 55 of 55; text; 55 different values, which look like: an address at m.media-amazon.com x55",
 		// Too few entitlements carry it for its values to be shown.
 		"bundle: in 2 of 55; text; 2 different values, which look like: text of 13 characters x2",
 		// It names the account, so it is shown as its shape.

@@ -12,6 +12,12 @@ to.
 The prototype ran on 2026-12-30 against an account that owns nothing, signed in on
 `amazon.com`. It made about thirty requests, at least two seconds apart.
 
+`cmd/librarycheck` ran on 2026-12-31 against an account that owns 261 things, and its report
+is in issue #16. It made 34 requests to the library: six 150 milliseconds apart, the rest a
+second apart. What it showed is
+marked `[validated 2026-12-31]`. The report holds field names and what values look like, not
+the values, so a statement about a value says only that.
+
 ## Client identity
 
 Every call presents itself as the Amazon Games app for Windows.
@@ -249,15 +255,64 @@ An account that owns nothing is answered with a 200 whose whole document is
 `{"entitlements": []}`. `[validated 2026-12-30]`
 
 For that account `hardwareHash` is not checked: 64 zeros and a text that is no hash get the
-same answer. `[validated 2026-12-30]` Whether it matters for an account that owns something
-is not known.
+same answer. `[validated 2026-12-30]` Nor is it for an account that owns something: with 64
+zeros the first page came back as with the device's own hash. `[validated 2026-12-31]`
 
 The answer has `entitlements`, a list, and `nextToken` when there is a further page. A further
 page is the same request with that `nextToken`. The library is complete when an answer has no
-`nextToken`.
+`nextToken`. A library of 261 was six pages: five of 50, each with a `nextToken` of about
+1,200 characters, and one of 11 without. `[validated 2026-12-31]`
 
-An entitlement is one thing the account owns. Each has an `id` and a `product` with at least
-`id` (of the shape `amzn1.adg.product.<uuid>`) and `title`.
+An entitlement is one thing the account owns. Each of the 261 has an `id` and a `product`
+with an `id` and a `title`, and no two share an `id` or a product. `[validated 2026-12-31]`
+
+### What an entitlement holds
+
+| Field | What it holds |
+|---|---|
+| `id` | A uuid |
+| `__type` | One text of 48 characters, the same for all |
+| `state` | `LIVE` for all |
+| `signature` | `SignatureIsALie` for all |
+| `entitlementDateFromEpoch` | A text of 13 digits: a date in milliseconds |
+| `lastModifiedDate` | A number with a fraction |
+| `channelId` | A uuid, on about half, with few different values |
+| `product` | What the entitlement is for |
+
+And `product`:
+
+| Field | What it holds |
+|---|---|
+| `id` | `amzn1.adg.product.<uuid>` for 244, a bare uuid for 17 |
+| `title` | A text, never empty |
+| `description` | A text |
+| `productLine` | One text of 10 characters, the same for all |
+| `sku` | `amzn1.resource.…` for all but 4 |
+| `domainId` | A uuid, different for each |
+| `vendorId` | A uuid for all but one. 22 different vendors |
+| `asinVersion` | `1` for all |
+| `productDetail.iconUrl` | An address of an image |
+| `productDetail.details` | See below |
+
+And `product.productDetail.details`:
+
+| Field | What it holds |
+|---|---|
+| `developer`, `publisher` | A text |
+| `otherDevelopers` | A list of texts, empty for most |
+| `releaseDate` | A date and time |
+| `genres`, `keywords`, `gameModes` | Lists of texts. The game modes are `Single Player`, `Multiplayer`, `Co-operative` and `Split screen` |
+| `esrbRating`, `pegiRating`, `uskRating` | A text such as `Teen`, `PEGI 12`, `USK ab 12` or `Unrated` |
+| `shortDescription` | A text, on two in three |
+| `logoUrl`, `backgroundUrl1`, `backgroundUrl2`, `pgCrownImageUrl` | An address of an image |
+| `screenshots` | A list of addresses of images, empty for most |
+| `websites` | An object. `OFFICIAL` is an address, on all. `STEAM`, `GOG`, `TWITCH`, `TWITTER`, `FACEBOOK`, `INSTAGRAM` and `REDDIT` are on all but 9, each an address or `null`: 198 have a Steam address and 113 a GOG one |
+| `legacyProductIds` | A list of ids, on 36: bare uuids and `amzn1.adg.product.<uuid>` |
+
+`[validated 2026-12-31]`
+
+`legacyProductIds` is taken to hold ids the product had before. Nothing in these 261 tells a
+game from DLC: `productLine` is the same for all, and no field names a type.
 
 What the library refuses is not always JSON, and a refusal that is not JSON has no
 `Content-Type`:
@@ -274,31 +329,41 @@ An access token that has run out is taken to be answered with a 401 or a 403, no
 That is not validated, and the 500 for a signed-out device's token shows that Amazon does not
 answer every access token it no longer accepts with a 401.
 
-`syncPoint` is a date. Sent as a number it is accepted: 0, the current time in seconds, the
+`syncPoint` is a date, and the answer holds the entitlements that changed since. Sent as a
+number it is accepted: 0, the current time in seconds, the
 current time in milliseconds and an hour ago in seconds each get, for an account that owns
 nothing, the same 200 with `{"entitlements": []}` as `null` does. Sent as text it is refused,
 whatever the text (empty, made up, a time in digits, an RFC 3339 time): a 400 whose body is
 JSON, `{"__type": "com.amazon.coral.service#SerializationException", "Message": "STRING_VALUE
 cannot be converted to Date"}`. `[validated 2026-12-30]`
 
-It is taken to ask for only what changed since that date. Not known, and not to be seen with
-an account that owns nothing:
+For the account that owns 261:
 
-- whether the number counts seconds or milliseconds: Amazon accepts both and answers both the
-  same,
-- what the answer holds when something changed, and whether it tells what the account no
-  longer owns,
-- whether an answer names the date to ask with next. The answer to an account that owns
-  nothing names none.
+- **The number counts seconds.** A year back got 17 entitlements, 30 days back got 1, and the
+  start of the run got none.
+- **A number too large is not refused.** Each of those dates in milliseconds got the whole
+  library, as `null` does. So does 0.
+- **The answer is pages of entitlements**, read like the library's, and each entitlement has
+  the fields a library's has and no other. All of them were in the library.
+- **No answer names the date to ask with next.**
 
-The client does not offer `syncPoint` until an account can show these: the library call
-always sends `null` and gets the whole library. A date in the wrong unit would be answered
-like "nothing changed", which a caller could not tell from the truth.
+`[validated 2026-12-31]`
+
+Not known:
+
+- whether the answer tells what the account no longer owns, and how. Every entitlement seen
+  has the `state` `LIVE`, so another `state` may be how,
+- which of an entitlement's dates the `syncPoint` is compared with.
+
+The client does not offer `syncPoint` yet (issue #8): the library call always sends `null`
+and gets the whole library.
 
 ## Rate limits
 
 No answer the prototype got speaks of a limit, in a header or in a body, and none of its
-requests was slowed or refused for coming too fast. `[validated 2026-12-30]`
+requests was slowed or refused for coming too fast. `[validated 2026-12-30]` Nor was any of
+34 requests to the library, six of them 150 milliseconds apart and the rest a second apart,
+and no header of their answers names a limit. `[validated 2026-12-31]`
 
 Nothing is known about how fast these services may be called or how they say "slow down". The
 client waits on a 429 and honours `Retry-After`.
@@ -306,17 +371,16 @@ client waits on a 429 and honours `Retry-After`.
 ## What the prototype cannot show
 
 The prototype's account owns nothing, and the prototype checked only what Amazon answers at
-once. These stay unvalidated until an account that owns enough has been used, or until Amazon
-is seen doing them, and the client acts on them as
+once. What an entitlement holds and how a further page is asked for have since been seen with
+an account that owns enough. These stay unvalidated until Amazon is seen doing them, and the
+client acts on them as
 [ADR 0001](adr/0001-acting-on-what-the-prototype-could-not-see.md) says:
 
-- What an entitlement holds, beyond what the page above says.
-- How a further page is asked for, and that an answer without `nextToken` is the last.
 - What a failed page looks like.
 - What an access token that has run out gets on a library call. The prototype sent a token
   Amazon never issued and the token of a signed-out device, which are not the same.
 - How long a refresh token lives.
-- What a `syncPoint` answer holds when something changed, and the unit of its date.
+- What a `syncPoint` answer holds when the account no longer owns something.
 - Rate limits.
 
 ## Not yet known
@@ -342,12 +406,13 @@ is seen doing them, and the client acts on them as
 - Is a made-up device type, app name, device model or OS version refused when registering?
 - What are `clientId` and `keyId` in the library request, and are they the same for everyone?
   Another `keyId` is refused; another `clientId` was not tried.
-- Is `hardwareHash` checked for an account that owns something?
 
 **The library**
 
-- What does each entitlement and its product hold, in full? What tells a game from DLC and
-  from anything else an account can own?
+- What are the values of `__type` and `productLine`? What tells a game from DLC and from
+  anything else an account can own?
+- Does a product's id change, as `legacyProductIds` suggests, and what does the entitlement
+  look like after?
 - Is anything about the product in the player's language or country, and can the caller
   choose which?
 - Is there anything else the app's services tell about the account or what it owns?
