@@ -356,8 +356,8 @@ Not known:
 - which of an entitlement's dates the `syncPoint` is compared with.
 
 The library call always sends `null` and gets the whole library. What changed since a date
-is a call of its own, which sends the date in seconds and does not send one that is not after
-the start of 1970: 0 gets the whole library, which is not what changed. Since it is not known
+is a call of its own, which sends the date in seconds and does not send one that is less than
+a second after the start of 1970: 0 gets the whole library, which is not what changed. Since it is not known
 whether an answer tells what the account no longer owns, what changed cannot stand in for the
 library when a caller removes what is gone.
 

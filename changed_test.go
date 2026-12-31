@@ -7,10 +7,13 @@ import (
 	"time"
 )
 
+// testSince is the date the tests ask with: 1,800,000,000 seconds after the
+// start of 1970.
+var testSince = time.Date(2027, 1, 15, 8, 0, 0, 0, time.UTC)
+
 func TestWhatChangedSinceADateIsAskedInSeconds(t *testing.T) {
 	c, f := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusOK, page("", 7)) })
-	// 1,800,000,000 seconds after the start of 1970, and a part of a second.
-	since := time.Date(2027, 1, 15, 8, 0, 0, 900_000_000, time.UTC)
+	since := testSince.Add(900 * time.Millisecond)
 
 	changed, err := c.ChangedSince(context.Background(), testSignIn(), since)
 	if err != nil {
@@ -41,7 +44,7 @@ func TestWhatChangedIsEveryPageAskedWithTheSameDate(t *testing.T) {
 		}
 	})
 
-	changed, err := c.ChangedSince(context.Background(), testSignIn(), time.Unix(1_800_000_000, 0))
+	changed, err := c.ChangedSince(context.Background(), testSignIn(), testSince)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +64,7 @@ func TestWhatChangedIsEveryPageAskedWithTheSameDate(t *testing.T) {
 func TestNothingChangedIsAnEmptyAnswer(t *testing.T) {
 	c, _ := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusOK, `{"entitlements": []}`) })
 
-	changed, err := c.ChangedSince(context.Background(), testSignIn(), time.Unix(1_800_000_000, 0))
+	changed, err := c.ChangedSince(context.Background(), testSignIn(), testSince)
 
 	if err != nil || changed == nil || len(changed) != 0 {
 		t.Errorf("got %v and the error %v, want an empty list and no error", changed, err)
@@ -91,7 +94,7 @@ func TestWhatChangedIsNotPartOfAnAnswer(t *testing.T) {
 				refuse(w)
 			}
 
-			changed, err := c.ChangedSince(context.Background(), testSignIn(), time.Unix(1_800_000_000, 0))
+			changed, err := c.ChangedSince(context.Background(), testSignIn(), testSince)
 
 			checkKind(t, err, ErrUnexpectedAnswer)
 			if changed != nil {
@@ -108,7 +111,7 @@ func TestWhatChangedWithAnAccessTokenAmazonDoesNotAccept(t *testing.T) {
 		_, _ = w.Write([]byte("<NotAuthorizedException/>"))
 	})
 
-	_, err := c.ChangedSince(context.Background(), testSignIn(), time.Unix(1_800_000_000, 0))
+	_, err := c.ChangedSince(context.Background(), testSignIn(), testSince)
 
 	checkKind(t, err, ErrUnauthorized)
 }
@@ -118,7 +121,7 @@ func TestWhatChangedIsNotAskedForWithASignInThatCannotWork(t *testing.T) {
 	expired.ExpiresAt = testNow.Add(-time.Second)
 	c, f := newFake(t, func(w http.ResponseWriter, _ received) { answer(w, http.StatusOK, page("", 1)) })
 
-	changed, err := c.ChangedSince(context.Background(), expired, time.Unix(1_800_000_000, 0))
+	changed, err := c.ChangedSince(context.Background(), expired, testSince)
 
 	checkKind(t, err, ErrUnauthorized)
 	if changed != nil || len(f.seen()) != 0 {
@@ -152,10 +155,10 @@ func TestWhatChangedIsNotAskedForSinceADateAmazonTakesForNone(t *testing.T) {
 
 func TestAnEntitlementTellsItsState(t *testing.T) {
 	c, _ := newFake(t, func(w http.ResponseWriter, _ received) {
-		answer(w, http.StatusOK, `{"entitlements":[{"id":"ent-1","state":"LIVE","product":{"id":"p-1","title":"Game 1"}},`+entitlement(2)+`]}`)
+		answer(w, http.StatusOK, `{"entitlements":[`+entitlement(1)+`,{"id":"ent-2","product":{"id":"p-2","title":"Game 2"}}]}`)
 	})
 
-	changed, err := c.ChangedSince(context.Background(), testSignIn(), time.Unix(1_800_000_000, 0))
+	changed, err := c.ChangedSince(context.Background(), testSignIn(), testSince)
 	if err != nil {
 		t.Fatal(err)
 	}

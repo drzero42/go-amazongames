@@ -85,18 +85,18 @@ func (c *Client) Library(ctx context.Context, s SignIn) ([]Entitlement, error) {
 // What it returns is not a library. Whether Amazon lists what the account no
 // longer owns is not known, and no entitlement has been seen with another
 // State than "LIVE": a caller that removes what is gone must still read the
-// whole library. Amazon names no date to ask with next. The caller keeps
-// one, from before the call it made.
+// whole library. Amazon names no date to ask with next: the date is the
+// caller's to choose.
 //
-// A date that is not after the start of 1970 is not sent to Amazon, which
-// answers one with the whole library: a time.Time that was never set is such
-// a date. A sign-in is refused and an answer is read as [Client.Library]
-// does.
+// A date less than a second after the start of 1970 is not sent to Amazon:
+// asked with 0, Amazon answers with the whole library, which is not what
+// changed. A time.Time that was never set is such a date. A sign-in is
+// refused and an answer is read as [Client.Library] does.
 func (c *Client) ChangedSince(ctx context.Context, s SignIn, since time.Time) ([]Entitlement, error) {
 	const name = "read what changed in the library"
 	seconds := since.Unix()
 	if seconds <= 0 {
-		return nil, &notSentError{call: name, why: "the date is not after the start of 1970"}
+		return nil, &notSentError{call: name, why: "the date is less than a second after the start of 1970"}
 	}
 	return c.entitlements(ctx, name, s, &seconds)
 }

@@ -15,7 +15,7 @@ import (
 // entitlement is one of Amazon's records, with more in it than the client
 // gives a name.
 func entitlement(n int) string {
-	return fmt.Sprintf(`{"id":"ent-%d","product":{"id":"amzn1.adg.product.%d","title":"Game %d","sku":"sku-%d"},"extra":{"n":%d}}`, n, n, n, n, n)
+	return fmt.Sprintf(`{"id":"ent-%d","state":"LIVE","product":{"id":"amzn1.adg.product.%d","title":"Game %d","sku":"sku-%d"},"extra":{"n":%d}}`, n, n, n, n, n)
 }
 
 // page is one answer of the library service.
