@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.3.0 (2026-12-31)
+
+### Summary
+
+The client can now ask Amazon what changed in a library since a date, where before it could
+only read the whole library.
+
+`ChangedSince` takes the date as a `time.Time` and returns the entitlements Amazon lists as
+changed since then. It reads every page with the rules `Library` has, and returns every page
+or an error. It does not stand in for the library: whether Amazon lists what an account no
+longer owns is not known, so a caller that removes what is gone must still read the whole
+library.
+
+* `Entitlement` has a new `State` field, filled from Amazon's `state`. It is `LIVE` on every
+  entitlement seen so far.
+* A date less than a second after the start of 1970 is refused without being sent, since
+  Amazon answers 0 with the whole library. A `time.Time` that was never set is such a date.
+* `Library` is unchanged.
+
+## What's Changed
+* feat: read what changed in a library since a date by @drzero42 in https://github.com/drzero42/go-amazongames/pull/21
+
+
+**Full Changelog**: https://github.com/drzero42/go-amazongames/compare/v0.2.1...v0.3.0
+
 ## 0.2.1 (2026-12-31)
 
 ### Summary
