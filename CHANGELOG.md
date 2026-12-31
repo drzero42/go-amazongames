@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 (2026-12-31)
+
+## What's Changed
+* feat: read what changed in a library since a date by @drzero42 in https://github.com/drzero42/go-amazongames/pull/21
+
+
+**Full Changelog**: https://github.com/drzero42/go-amazongames/compare/v0.2.1...v0.3.0
+
 ## 0.2.1 (2026-12-31)
 
 ### Summary
